@@ -341,3 +341,23 @@ test('a placeholder cast leaves a $1 inside a string alone', async () => {
   const body = (await res.json()) as { rows: Array<{ f: Array<{ v: unknown }> }> };
   assert.equal(body.rows[0]?.f[0]?.v, 'costs $1 1.5');
 });
+
+test('a placeholder cast reads past an apostrophe in a comment', async () => {
+  const res = await fetch(`${server.url}/projects/${PROJECT}/queries`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({
+      query:
+        "SELECT /* it's */ CAST(@n AS STRING) AS a, -- won't\n CAST(@n AS STRING) AS b, '$1' AS c",
+      parameterMode: 'NAMED',
+      queryParameters: [
+        { name: 'n', parameterType: { type: 'NUMERIC' }, parameterValue: { value: '1.50' } },
+      ],
+    }),
+  });
+  const body = (await res.json()) as { rows: Array<{ f: Array<{ v: unknown }> }> };
+  assert.deepEqual(
+    body.rows[0]?.f.map((c) => c.v),
+    ['1.5', '1.5', '$1'],
+  );
+});
