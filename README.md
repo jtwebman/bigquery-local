@@ -14,7 +14,7 @@ Python / Go / Java / C# clients, dbt, and the `bq` CLI — exercised by a
 5-language conformance suite. The image is multi-arch (amd64 and arm64), and
 `PATCH` on datasets and tables actually changes state (some emulators skip that).
 
-> Status: v1.0.1, published to
+> Status: v1.0.2, published to
 > [Docker Hub](https://hub.docker.com/r/jtwebman/bigquery-local) and
 > [npm](https://www.npmjs.com/package/bigquery-local). See `BACKLOG.md` for
 > the roadmap.
@@ -379,6 +379,10 @@ A time zone argument takes a tz database name (`'America/Los_Angeles'`) or a
 UTC offset (`'+05:30'`, `'-8'`), in `FORMAT_TIMESTAMP`, `PARSE_TIMESTAMP`,
 `TIMESTAMP`, `DATE`, `TIME`, `DATETIME`, `TIMESTAMP_TRUNC`, `CURRENT_DATE`,
 `CURRENT_DATETIME`, `CURRENT_TIME` and `EXTRACT(... AT TIME ZONE ...)`.
+`FORMAT_TIMESTAMP` prints `%Z` as BigQuery does, as the offset in effect:
+`UTC`, `UTC-8`, `UTC+0530`. `PARSE_TIMESTAMP` reads those forms back.
+`FORMAT_DATE` and `FORMAT_DATETIME` print `%Z`, `%z` and `%Ez` as written, and
+`PARSE_DATE` and `PARSE_DATETIME` reject them.
 
 ❌ The emulator accepts any (or no) credentials on purpose, so it does not
 enforce access control. The IAM and policy metadata endpoints may still land
@@ -483,7 +487,7 @@ and `ST_GEOHASH`.
 |---|---|---|
 | STRING, BYTES, INT64, FLOAT64, BOOL | ✅ | VARCHAR, BLOB, BIGINT, DOUBLE, BOOLEAN |
 | TIMESTAMP, DATETIME, DATE, TIME | ✅ | DuckDB temporal types |
-| NUMERIC | ✅ | DECIMAL(38,9) |
+| NUMERIC | ✅ | DECIMAL(38,9). Cells and `CAST(... AS STRING)` print the shortest exact form (`1.5`, `-3`). |
 | BIGNUMERIC | ✅ | DECIMAL(38, 9) — values must fit in 29 integer digits + 9 decimal places (DuckDB caps DECIMAL precision at 38, less than BQ's 76); out-of-range values reject at insert. Wire encoders still emit BQ-fidelity precision 77 / scale 38. |
 | JSON | ✅ | DuckDB JSON |
 | `ARRAY<T>` / REPEATED | ✅ | DuckDB `T[]` (LIST) |

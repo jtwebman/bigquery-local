@@ -321,6 +321,39 @@ test('Extract to NEWLINE_DELIMITED_JSON writes one JSON object per line', async 
   assert.equal(first['customer'], 'Alice');
 });
 
+test('Extract prints NUMERIC in its shortest exact form', async () => {
+  await fetch(`${server.url}/projects/${PROJECT}/queries`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({
+      query: `CREATE TABLE ${DATASET}.amounts AS
+        SELECT CAST(-3 AS NUMERIC) AS n, STRUCT(NUMERIC '1.50' AS m) AS s`,
+    }),
+  });
+  for (const [format, name] of [
+    ['CSV', 'amounts.csv'],
+    ['NEWLINE_DELIMITED_JSON', 'amounts.ndjson'],
+  ] as const) {
+    await postJob({
+      configuration: {
+        extract: {
+          sourceTable: { projectId: PROJECT, datasetId: DATASET, tableId: 'amounts' },
+          destinationUris: [`gs://bq-extract/${name}`],
+          destinationFormat: format,
+        },
+      },
+    });
+  }
+  assert.equal(
+    OBJECTS.get('bq-extract::amounts.csv')?.bytes.toString('utf-8'),
+    'n,s\n-3,"{""m"":""1.5""}"\n',
+  );
+  assert.equal(
+    OBJECTS.get('bq-extract::amounts.ndjson')?.bytes.toString('utf-8'),
+    '{"n":"-3","s":{"m":"1.5"}}\n',
+  );
+});
+
 // ---------------------------------------------------------------------------
 // Extract — Parquet round-trip
 // ---------------------------------------------------------------------------

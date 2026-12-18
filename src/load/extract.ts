@@ -29,6 +29,7 @@ import {
   bqSelectExpression,
   epochMicrosToDatetime,
   microsToTimestampText,
+  numericText,
   timeToWire,
 } from '../storage/types.ts';
 import { BqError } from '../util/errors.ts';
@@ -193,6 +194,7 @@ function exportValue(value: unknown, field: BqField): unknown {
     if (field.type === 'TIME') return timeToWire(value);
     return value.toString(10);
   }
+  if (field.type === 'NUMERIC' || field.type === 'BIGNUMERIC') return numericText(String(value));
   if (value instanceof Date && field.type === 'DATE') return value.toISOString().slice(0, 10);
   if (value instanceof Date) return value.toISOString();
   return value;

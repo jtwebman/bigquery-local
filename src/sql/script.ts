@@ -24,7 +24,7 @@ import {
 } from '../storage/types.ts';
 import { BqError } from '../util/errors.ts';
 import { type Token, tokenize } from './tokenize.ts';
-import { translate } from './translate.ts';
+import { castPlaceholder, translate } from './translate.ts';
 
 // ---------------------------------------------------------------------------
 // Variable scope
@@ -194,10 +194,10 @@ async function runExecuteImmediate(
     throw BqError.invalid('EXECUTE IMMEDIATE expression must evaluate to STRING.', 'query');
   }
 
-  const positionalUsing: unknown[] = [];
-  const namedUsing = new Map<string, unknown>();
+  const positionalUsing: TypedValue[] = [];
+  const namedUsing = new Map<string, TypedValue>();
   for (const clause of stmt.usingClauses) {
-    const val = await evalScalarExpr(db, project, scope, clause.expr, undefined);
+    const val = await evalTypedScalarExpr(db, project, scope, clause.expr, undefined);
     if (clause.name === undefined) positionalUsing.push(val);
     else namedUsing.set(clause.name.toLowerCase(), val);
   }
@@ -213,27 +213,29 @@ async function runExecuteImmediate(
     );
   }
   const values: unknown[] = [];
-  for (const name of paramOrder) {
+  let boundSql = translatedSql;
+  for (const [k, name] of paramOrder.entries()) {
     const positional = name.startsWith(POSITIONAL_PREFIX)
       ? Number(name.slice(POSITIONAL_PREFIX.length))
       : null;
-    if (positional !== null) {
-      values.push(positionalUsing[positional]);
-      continue;
-    }
-    const v = namedUsing.get(name.toLowerCase());
+    const v =
+      positional !== null ? positionalUsing[positional] : namedUsing.get(name.toLowerCase());
     if (v === undefined) {
       throw BqError.invalid(
         `EXECUTE IMMEDIATE: dynamic SQL references @${name} but no matching USING clause was supplied.`,
         'query',
       );
     }
-    values.push(v);
+    values.push(v.value);
+    // A DECIMAL reads back as text, so its placeholder needs the type back.
+    if (v.columnType?.startsWith('DECIMAL') === true) {
+      boundSql = castPlaceholder(boundSql, k + 1, `::${v.columnType}`);
+    }
   }
 
   let result: Awaited<ReturnType<Db['queryWithSchema']>>;
   try {
-    result = await db.queryWithSchema(translatedSql, values);
+    result = await db.queryWithSchema(boundSql, values);
   } catch (err) {
     throw BqError.invalid(
       err instanceof Error ? err.message : 'EXECUTE IMMEDIATE execution failed.',
@@ -558,6 +560,11 @@ async function runStmt(
 // Expression evaluation: SELECT (expr) → scalar value
 // ---------------------------------------------------------------------------
 
+interface TypedValue {
+  readonly value: unknown;
+  readonly columnType: string | undefined;
+}
+
 async function evalScalarExpr(
   db: Db,
   project: string,
@@ -565,6 +572,16 @@ async function evalScalarExpr(
   exprSql: string,
   castTo: string | undefined,
 ): Promise<unknown> {
+  return (await evalTypedScalarExpr(db, project, scope, exprSql, castTo)).value;
+}
+
+async function evalTypedScalarExpr(
+  db: Db,
+  project: string,
+  scope: Scope,
+  exprSql: string,
+  castTo: string | undefined,
+): Promise<TypedValue> {
   const { sql, values } = substituteVars(exprSql, scope);
   const wrapped = castTo === undefined ? `(${sql})` : `CAST((${sql}) AS ${castTo})`;
   const selectSql = `SELECT ${wrapped} AS r`;
@@ -582,7 +599,7 @@ async function evalScalarExpr(
     throw BqError.invalid('Scalar expression must return exactly 1 row.', 'query');
   }
   const row = result.rows[0] as Record<string, unknown>;
-  return row['r'];
+  return { value: row['r'], columnType: result.columnTypes[0] };
 }
 
 // ---------------------------------------------------------------------------
@@ -799,6 +816,12 @@ function placeholderCast(t: BqType): string {
       return '::DATE';
     case 'TIME':
       return '::TIME';
+    case 'NUMERIC':
+    case 'BIGNUMERIC':
+      return '::DECIMAL(38, 9)';
+    // A NUMERIC result stored in a FLOAT64 variable is decimal text.
+    case 'FLOAT64':
+      return '::DOUBLE';
     default:
       return '';
   }
