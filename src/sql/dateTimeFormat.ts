@@ -500,20 +500,19 @@ function strftime(format: string, t: Moment): string {
   return out;
 }
 
-// ICU names daylight time where it has a name for the zone. Otherwise a zone
-// is on daylight time when its offset is above the lower of its January and
-// July offsets that year.
+// A zone is on daylight time when its offset is above the lower of its
+// January and July offsets that year, unless ICU names it standard time, as
+// after a permanent change of offset mid-year. ICU's daylight names lag
+// tzdata where daylight time became permanent, so they are not trusted.
 function isDst(zone: string, us: bigint): boolean {
   try {
     if (offsetZone(zone) !== null) return false;
-    const name = zoneNameAt(intlFormat(zone, 'long'), us);
-    if (/Daylight|Summer/.test(name)) return true;
-    if (/Standard/.test(name)) return false;
     const format = intlFormat(zone, 'longOffset');
     const { year } = moment(us, 0);
     const at = (month: number): number =>
       offsetSecondsAt(format, BigInt(daysFromCivil(year, month, 1)) * US_PER_DAY);
-    return offsetSecondsAt(format, us) > Math.min(at(1), at(7));
+    if (offsetSecondsAt(format, us) <= Math.min(at(1), at(7))) return false;
+    return !/Standard/.test(zoneNameAt(intlFormat(zone, 'long'), us));
   } catch {
     return false;
   }
@@ -812,7 +811,8 @@ function offsetZone(zone: string): number | null {
 const intlFormats = new Map<string, Intl.DateTimeFormat>();
 
 function intlFormat(zone: string, timeZoneName: 'long' | 'longOffset'): Intl.DateTimeFormat {
-  const key = `${timeZoneName} ${zone}`;
+  // Intl ignores case, so this holds at most one entry per zone it knows.
+  const key = `${timeZoneName} ${zone.toLowerCase()}`;
   let format = intlFormats.get(key);
   if (format === undefined) {
     format = new Intl.DateTimeFormat('en-US', { timeZone: zone, timeZoneName });
