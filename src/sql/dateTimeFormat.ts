@@ -337,8 +337,8 @@ function dayOfYear(t: Moment): number {
   return t.days - daysFromCivil(t.year, 1, 1);
 }
 
-// glibc strftime in the C locale, as of the glibc that prints %Y and %F
-// without padding the year, which GoogleSQL's tests expect.
+// glibc strftime in the C locale. cctz prints %Y and %F without padding the
+// year; GoogleSQL's tests expect that.
 const GLIBC_E = 'cCxXyY';
 const GLIBC_O = 'deHIklmMSuUVwWy';
 const GLIBC_COMPOSITE: Readonly<Record<string, string>> = {
@@ -775,13 +775,41 @@ function offsetZone(zone: string): number | null {
   return (m[1] === '-' ? -1 : 1) * (h * 60 + min);
 }
 
-function checkZoneName(zone: string): void {
+// absl looks a zone name up by exact case; Intl ignores case and returns the
+// canonical name.
+function zoneFormat(zone: string): Intl.DateTimeFormat {
   if (zone === '') fail('Invalid empty time zone');
+  let resolved: string;
+  let format: Intl.DateTimeFormat;
   try {
-    new Intl.DateTimeFormat('en-US', { timeZone: zone });
+    format = new Intl.DateTimeFormat('en-US', { timeZone: zone, timeZoneName: 'longOffset' });
+    resolved = format.resolvedOptions().timeZone;
   } catch {
+    return fail(`Invalid time zone: ${zone}`);
+  }
+  if (resolved !== zone && resolved.toLowerCase() === zone.toLowerCase()) {
     fail(`Invalid time zone: ${zone}`);
   }
+  return format;
+}
+
+function offsetSecondsAt(format: Intl.DateTimeFormat, us: bigint): number {
+  const name =
+    format.formatToParts(Number(us / 1000n)).find((p) => p.type === 'timeZoneName')?.value ?? '';
+  const m = /^GMT([+-])(\d\d):(\d\d)(?::(\d\d))?$/.exec(name);
+  if (m === null) return 0;
+  return (m[1] === '-' ? -1 : 1) * (Number(m[2]) * 3600 + Number(m[3]) * 60 + Number(m[4] ?? 0));
+}
+
+// absl TimeZone::At(civil).pre: in a fold or a gap, the instant read with the
+// offset in effect before the transition.
+function fromZone(civilUs: bigint, zone: string): bigint {
+  const format = zoneFormat(zone);
+  const at = (offset: number): bigint => civilUs - BigInt(offset) * US_PER_SECOND;
+  const before = offsetSecondsAt(format, civilUs - US_PER_DAY);
+  const after = offsetSecondsAt(format, civilUs + US_PER_DAY);
+  if (before === after || offsetSecondsAt(format, at(before)) === before) return at(before);
+  return offsetSecondsAt(format, at(after)) === after ? at(after) : at(before);
 }
 
 const offsetText = (minutes: number): string =>
@@ -926,8 +954,6 @@ function resolveDate(
 interface Parsed {
   /** Epoch microseconds of the parsed fields read as UTC, offset applied. */
   us: bigint;
-  /** A time zone name read by %Z, which DuckDB applies. */
-  zone?: string;
   /** True when the text fixed the instant: %s, %z, %Ez, or a %Z offset. */
   absolute: boolean;
 }
@@ -1172,7 +1198,7 @@ function parseTime(formatIn: string, textIn: string): Parsed {
         data = name === '' ? null : at;
         const fixed = offsetZone(name);
         if (fixed === null) {
-          checkZoneName(name);
+          zoneFormat(name);
           zone = name;
         } else {
           zone = undefined;
@@ -1375,8 +1401,10 @@ function parseTime(formatIn: string, textIn: string): Parsed {
     BigInt(daysFromCivil(y, month, mday)) * US_PER_DAY +
     BigInt(tm.hour * 3600 + tm.min * 60 + tm.sec - offsetMinutes * 60) * US_PER_SECOND +
     sub;
-  if (zone !== undefined) return { us, zone, absolute: false };
-  return us >= MIN_US && us < END_US ? { us, absolute: sawOffset } : invalid();
+  const utc = zone === undefined ? us : fromZone(us, zone);
+  return utc >= MIN_US && utc < END_US
+    ? { us: utc, absolute: sawOffset || zone !== undefined }
+    : invalid();
 }
 
 function civilText(us: bigint): string {
@@ -1386,8 +1414,8 @@ function civilText(us: bigint): string {
 
 /**
  * PARSE_<kind>, as text DuckDB casts to the type. A TIMESTAMP is the UTC
- * instant with `+00`, the wall time and a zone name read by %Z, or the bare
- * wall time for the caller to place in the default zone.
+ * instant with `+00`, or the bare wall time for the caller to place in the
+ * default zone.
  */
 export function parseDateTime(kind: DateTimeKind, format: string, text: string): string {
   validateParseFormat(format, kind);
@@ -1401,7 +1429,6 @@ export function parseDateTime(kind: DateTimeKind, format: string, text: string):
     case 'DATETIME':
       return civil;
     case 'TIMESTAMP':
-      if (parsed.zone !== undefined) return `${civil} ${parsed.zone}`;
       return parsed.absolute ? `${civil}+00` : civil;
   }
 }

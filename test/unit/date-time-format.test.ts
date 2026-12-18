@@ -1,7 +1,7 @@
 /**
- * Cases from GoogleSQL's compliance tests
- * (googlesql/compliance/functions_testlib_timestamp.cc) that the SQL tests in
- * test/api/sql-format-elements.test.ts do not reach.
+ * Branches the SQL tests in test/api/sql-format-elements.test.ts do not reach.
+ * Expected values follow GoogleSQL's date_time_util.cc and parse_date_time.cc;
+ * some come from its compliance tests (functions_testlib_timestamp.cc).
  */
 
 import { strict as assert } from 'node:assert';
@@ -19,10 +19,10 @@ test('formatDateTime prints offsets, epoch seconds and glibc flags', () => {
     ['%z|%Ez|%E*z|%:z|%::z|%:::z', '-0700|-07:00|-07:00:00|-07:00|-07:00:00|-07'],
     ['%Z|%s|%E*f|%E3f|%E0f|%ET', 'UTC-7|1436342523|456789|456||T'],
     [
-      '%-H|%_d|%05e|%^p|%#p|%#Z|%-s|%-u|%-w|%-V|%-U|%-W|%-j',
-      '1| 8|00008|AM|am|UTC-7|1436342523|3|3|28|27|27|189',
+      '%-H|%_d|%05e|%^p|%#p|%-s|%-u|%-w|%-V|%-U|%-W|%-j',
+      '1| 8|00008|AM|am|1436342523|3|3|28|27|27|189',
     ],
-    ['%^c|%12D|%-z', 'WED JUL  8 01:02:03 2015|    07/08/15|-0700'],
+    ['%^c|%12D', 'WED JUL  8 01:02:03 2015|    07/08/15'],
     [
       '%Ec|%EC|%Ex|%EY|%Ey|%Od|%OI|%Ou|%Ow|%Oy|%Ob|%OY|%Ep|%O',
       'Wed Jul  8 01:02:03 2015|20|07/08/15|2015|15|08|01|3|3|15|%Ob|%OY|%Ep|%O',
@@ -144,11 +144,20 @@ test('parseDateTime reads O, ISO, week and day of year elements', () => {
 
 test('parseDateTime reads zones only for TIMESTAMP', () => {
   const cases: Array<[string, string, string]> = [
-    ['%Z', 'America/Los_Angeles', '1970-01-01 00:00:00.000000 America/Los_Angeles'],
+    ['%Z', 'America/Los_Angeles', '1970-01-01 08:00:00.000000+00'],
+    ['%Z', 'america/los_angeles', 'error: Invalid time zone: america/los_angeles'],
+    ['%F %T %Z', '0001-01-01 00:00:00 Asia/Tokyo', 'error: Invalid result from parsing function'],
+    ['%Y %Z', '10000 UTC', 'error: Invalid result from parsing function'],
+    // absl takes the offset before the transition in a fold or a gap.
+    ['%F %T %Z', '2021-11-07 01:30:00 America/Los_Angeles', '2021-11-07 08:30:00.000000+00'],
+    ['%F %T %Z', '2021-03-14 02:30:00 America/Los_Angeles', '2021-03-14 10:30:00.000000+00'],
+    ['%F %T %Z', '2021-11-06 23:00:00 America/Los_Angeles', '2021-11-07 06:00:00.000000+00'],
+    ['%F %T %Z', '2021-11-07 23:00:00 America/Los_Angeles', '2021-11-08 07:00:00.000000+00'],
+    ['%F %T %Z', '1812-09-07 00:00:01 America/Los_Angeles', '1812-09-07 07:52:59.000000+00'],
     ['%Z', 'UTC+8:30', '1969-12-31 15:30:00.000000+00'],
     ['%Z', '-00:30', '1970-01-01 00:30:00.000000+00'],
     ['%Z %z', 'Asia/Tokyo +0100', '1969-12-31 23:00:00.000000+00'],
-    ['%z %Z', '+0100 Asia/Tokyo', '1970-01-01 00:00:00.000000 Asia/Tokyo'],
+    ['%z %Z', '+0100 Asia/Tokyo', '1969-12-31 15:00:00.000000+00'],
     ['%Ez', '  Z  ', '1970-01-01 00:00:00.000000+00'],
     ['%Eza', 'Za', '1970-01-01 00:00:00.000000+00'],
     ['%Ez', 'ZZ', 'error: Failed to parse input string "ZZ"'],
