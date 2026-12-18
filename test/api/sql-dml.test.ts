@@ -95,7 +95,7 @@ async function postQuery(
 
 async function countRows(tableId: string): Promise<number> {
   const r = await postQuery(`SELECT COUNT(*) AS n FROM \`${DATASET}.${tableId}\``);
-  return Number((r.rows?.[0] as { f: Array<{ v: unknown }> }).f[0]?.v ?? 0);
+  return Number((r.rows?.[0] as { f: Array<{ v: unknown }> } | undefined)?.f[0]?.v ?? 0);
 }
 
 // ---------------------------------------------------------------------------

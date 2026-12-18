@@ -24,9 +24,13 @@
 
 import { readFileSync } from 'node:fs';
 
-import yaml from 'js-yaml';
+import { CORE_SCHEMA, load, mergeTag } from 'js-yaml';
 
 import { BqError } from './util/errors.ts';
+
+// js-yaml 5's default schema dropped `<<` merge keys, which seed files may use.
+// Timestamps stay strings, so insertAll parses them at full precision.
+const YAML_SCHEMA = CORE_SCHEMA.withTags(mergeTag);
 
 export interface SeedFieldSpec {
   readonly name: string;
@@ -166,7 +170,7 @@ function parseDataset(value: unknown, path: string): SeedDatasetSpec {
 export function parseSeedDoc(yamlText: string): SeedDoc {
   let raw: unknown;
   try {
-    raw = yaml.load(yamlText);
+    raw = load(yamlText, { schema: YAML_SCHEMA });
   } catch (err) {
     throw BqError.invalid(
       `Seed YAML failed to parse: ${err instanceof Error ? err.message : 'unknown error'}`,

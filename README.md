@@ -14,10 +14,27 @@ Python / Go / Java / C# clients, dbt, and the `bq` CLI — exercised by a
 5-language conformance suite. The image is multi-arch (amd64 and arm64), and
 `PATCH` on datasets and tables actually changes state (some emulators skip that).
 
-> Status: v0.7.0, published to
+> Status: v1.0.0, published to
 > [Docker Hub](https://hub.docker.com/r/jtwebman/bigquery-local) and
 > [npm](https://www.npmjs.com/package/bigquery-local). See `BACKLOG.md` for
 > the roadmap.
+
+### What 1.0 means
+
+1.0 is the first stable release. From here the project follows semantic
+versioning, and the supported surface only changes in a breaking way in a
+new major version. The supported surface is:
+
+- every row marked ✅ in [Feature status](#feature-status), over REST and gRPC;
+- the CLI flags in [CLI](#cli) and the default ports 9050 and 9060;
+- the library exports of `bigquery-local` and `bigquery-local/auth`;
+- the Docker image `jtwebman/bigquery-local` for amd64 and arm64;
+- database files: a file written by one 1.x release opens in every later 1.x
+  release (see [Database files across versions](#database-files-across-versions)).
+
+Rows marked 🚧 are not part of that promise until they ship. A SQL function we
+have not mapped yet returns a clear "unsupported" error, and mapping it later
+is not a breaking change.
 
 ## Run it
 
@@ -482,7 +499,8 @@ and `ST_GEOHASH`.
 |---|---|
 | REST on port 9050 | ✅ |
 | gRPC on port 9060 (BigQueryRead + BigQueryWrite over plaintext HTTP/2) | ✅ |
-| Flags: `--project`, `--port`, `--grpc-port`, `--database`, `--log-level`, `--log-format` | ✅ |
+| Flags: `--project`, `--port`, `--grpc-port`, `--database`, `--data-from-yaml` | ✅ |
+| Flags `--log-level`, `--log-format` (accepted so other emulators' command lines work; no effect) | ✅ |
 | Multi-arch Docker image (amd64 and arm64) | ✅ |
 | File store (`--database=path.duckdb`) or in-memory | ✅ |
 | Accepts raw (`/projects/...`) and prefixed (`/bigquery/v2/...`) URLs | ✅ |
@@ -496,10 +514,10 @@ Usage: bigquery-local [options]
 Options:
   --project=<id>         Default project id (informational; routes accept any).
   --port=<n>             REST API port (default: 9050; 0 = pick a free port).
-  --grpc-port=<n>        gRPC port (default: 9060). Returns UNIMPLEMENTED to all RPCs.
+  --grpc-port=<n>        gRPC port for the Storage Read and Write APIs (default: 9060).
   --database=<path>      DuckDB file path (default: ":memory:").
-  --log-level=<level>    debug | info | warn | error (default: info).
-  --log-format=<fmt>     json | text (default: text).
+  --log-level=<level>    Accepted for drop-in compatibility; no effect.
+  --log-format=<fmt>     Accepted for drop-in compatibility; no effect.
   --data-from-yaml=<f>   Seed data file (YAML), loaded at startup.
   -v, --version          Print version and exit.
   -h, --help             Print this help text and exit.
@@ -555,6 +573,31 @@ tables map to DuckDB tables, and BQ types map onto DuckDB types. Metadata
 (datasets, tables, jobs) lives in a `_bq` schema. Point `--database` at a file
 for persistence, or omit it to run in memory.
 
+### Database files across versions
+
+1.0 runs on DuckDB 2.0. A database file holds DuckDB's storage format, so the
+engine version decides which files open:
+
+- **0.x file, opened by 1.0:** works with no steps. DuckDB 2.0 reads and writes
+  the older format and does not convert the file, so 0.7.x can still open it
+  afterwards.
+- **1.0 file, opened by 0.x:** fails at startup with DuckDB's error `Trying to
+  read a database file with version number ...`. The file is not changed. To
+  go back, copy the data into a file in the older format with the DuckDB 2.x
+  CLI:
+
+  ```sql
+  -- duckdb (2.x) CLI
+  LOAD spatial;
+  ATTACH 'bq.duckdb' AS src (READ_ONLY);
+  ATTACH 'bq-0x.duckdb' AS dst (STORAGE_VERSION 'v1.5.0');
+  COPY FROM DATABASE src TO dst;
+  ```
+
+  Then point 0.7.x at `bq-0x.duckdb`.
+
+Back up a file before you upgrade if you might need to go back.
+
 ## Compatibility
 
 The target is Google's published BigQuery REST API. Where your client hits
@@ -575,9 +618,9 @@ npm run typecheck       # tsc --noEmit
 npm run lint            # biome lint
 npm run format:check    # biome format
 npm test                # node --conditions=src --test
-npm run test:coverage   # 90% lines / branches / functions
+npm run test:coverage   # 85% lines / branches / functions
 
-node bin/bigquery-local.ts --port=0
+node --conditions=src src/cli.ts --port=0
 ```
 
 CI runs the full toolchain on Ubuntu, macOS, and Windows, on Node 24 and

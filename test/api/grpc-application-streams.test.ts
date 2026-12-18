@@ -78,7 +78,10 @@ const writerDescriptor = {
 
 const clientRowType = protobuf.Root.fromJSON({
   nested: {
-    Row: { fields: { id: { type: 'int64', id: 1 }, note: { type: 'string', id: 2 } } },
+    Row: {
+      edition: 'proto2',
+      fields: { id: { type: 'int64', id: 1 }, note: { type: 'string', id: 2 } },
+    },
   },
 }).lookupType('Row');
 

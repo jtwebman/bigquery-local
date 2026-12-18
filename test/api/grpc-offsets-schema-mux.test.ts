@@ -69,7 +69,10 @@ const baseDescriptor = {
 
 const baseRowType = protobuf.Root.fromJSON({
   nested: {
-    Row: { fields: { id: { type: 'int64', id: 1 }, note: { type: 'string', id: 2 } } },
+    Row: {
+      edition: 'proto2',
+      fields: { id: { type: 'int64', id: 1 }, note: { type: 'string', id: 2 } },
+    },
   },
 }).lookupType('Row');
 
@@ -505,7 +508,8 @@ test('Multiplexed AppendRows tracks per-stream offsets independently (BL-127)', 
   assert.equal(error, null);
   // Each batch responds with its stream's pre-append offset.
   const offsets = responses.map(
-    (r) => (r as { appendResult: { offset: { value: string } } }).appendResult.offset.value,
+    // proto3 leaves a zero off the wire: offset 0 is a present, empty wrapper.
+    (r) => (r as { appendResult: { offset: { value?: string } } }).appendResult.offset.value ?? '0',
   );
   assert.deepEqual(offsets, ['0', '0', '1']);
 });

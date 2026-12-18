@@ -730,9 +730,10 @@ registering it, so closing the database releases the callback. Upstream also
 unrefs it from `1.5.5-r.4` (duckdb/duckdb-node-neo@35f517b). `--test-force-exit`
 is gone from the pre-push hook and CI, so a new leak hangs loudly.
 
-**Still open:** pure-JS scalar UDFs are now leak-free, so the crypto-extension
-dependency for SHA512 could go and FARM_FINGERPRINT could be pure JS (see
-below).
+Done at 1.0: SHA512 is a Node scalar function (`bq_sha512` in
+`src/storage/db.ts`), so the community crypto extension is gone. That
+extension is not distributed for DuckDB 2.x. FARM_FINGERPRINT could be pure
+JS the same way (see below).
 
 ### dbt-bigquery custom endpoint (upstream gap, worked around) ⏳
 
@@ -749,14 +750,14 @@ pointed at the emulator by config alone.
 BQ's `FARM_FINGERPRINT(value)` → INT64 via Google FarmHash `Fingerprint64`
 (the stable, platform-independent variant — not `Hash64`). Only useful if
 bit-exact with BQ, so it can't be approximated with DuckDB's `hash()`. Two
-viable native paths (a Node-callback UDF is ruled out — see the leak above):
+viable paths:
 - **Upstream a FarmHash DuckDB extension** (C++ vendoring Google's MIT
   source) to community-extensions, then `INSTALL farmhash FROM community`
   like we do `crypto`. The community pipeline owns the per-platform/version
   builds. Preferred over a per-project extension (which we'd have to rebuild
   for every DuckDB version × platform).
-- **Pure-JS** `Fingerprint64` UDF — only viable once the binding leak above
-  is fixed; still needs a JS impl verified bit-exact against BQ.
+- **Pure-JS** `Fingerprint64` UDF, registered like `bq_sha512`. Needs a JS
+  impl verified bit-exact against BQ.
 Currently a precise `unsupportedFeature` error. Moderately common in BQ for
 deterministic bucketing / sharding / sampling / surrogate keys.
 

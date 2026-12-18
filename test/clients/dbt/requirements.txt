@@ -1,1 +1,1 @@
-dbt-bigquery
+dbt-bigquery==1.12.5

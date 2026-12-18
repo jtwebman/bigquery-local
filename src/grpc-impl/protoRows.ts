@@ -94,6 +94,7 @@ interface RawNestedDescriptor {
 
 interface ProtoNamespace {
   [name: string]: {
+    edition?: 'proto2';
     fields: Record<string, { type: string; id: number; rule?: 'repeated' | 'required' }>;
     nested?: ProtoNamespace;
   };
@@ -115,9 +116,12 @@ function descriptorToJsonNamespace(desc: RawNestedDescriptor): ProtoNamespace {
     }
     fields[f.name] = entry;
   }
-  const out: ProtoNamespace = { [name]: { fields } };
+  // BigQuery reads a writer schema as proto2: an absent field is NULL and a
+  // present zero is a value. protobufjs reads JSON types as proto3 otherwise,
+  // which drops zeros on decode.
+  const out: ProtoNamespace = { [name]: { edition: 'proto2', fields } };
   if (desc.nestedType !== undefined && desc.nestedType.length > 0) {
-    let nested: ProtoNamespace = {};
+    const nested: ProtoNamespace = {};
     for (const n of desc.nestedType) {
       Object.assign(nested, descriptorToJsonNamespace(n));
     }

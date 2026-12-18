@@ -17,7 +17,7 @@ import { strict as assert } from 'node:assert';
 import { after, before, describe, test } from 'node:test';
 
 import { BigQuery as BigQuery95 } from 'google-cloud-bigquery-9.5.0';
-import { BigQuery as BigQuery97 } from 'google-cloud-bigquery-9.7.2';
+import { BigQuery as BigQuery97 } from '@google-cloud/bigquery';
 
 import { emulatorGoogleAuth } from '../../src/client.ts';
 import { createDatasetRoutes } from '../../src/routes/datasets.ts';
@@ -141,7 +141,7 @@ function timestampCells(rows: Row[]): unknown[] {
   const [first, second] = rows;
   assert.ok(first !== undefined && second !== undefined, 'expected two rows');
   const tss = first.f[1]?.v as Cell[];
-  const rec = (row: Row) => (row.f[2]?.v as Row).f[0]?.v;
+  const rec = (row: Row) => (row.f[2]?.v as Row | undefined)?.f[0]?.v;
   return [first.f[0]?.v, tss[0]?.v, tss[1]?.v, rec(first), second.f[0]?.v, rec(second)];
 }
 

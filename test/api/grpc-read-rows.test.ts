@@ -328,10 +328,11 @@ test('ReadRows for an empty result still sends one response carrying the schema'
   assert.equal(messages.length, 1);
   const first = messages[0] as {
     avroSchema?: { schema: string };
-    avroRows: { serializedBinaryRows: Buffer };
+    avroRows?: { serializedBinaryRows?: Buffer };
   };
   assert.equal(first.avroSchema?.schema, schemaJson);
-  assert.equal(first.avroRows.serializedBinaryRows.length, 0);
+  // proto3 leaves empty bytes off the wire: no rows is an empty avroRows.
+  assert.deepEqual(first.avroRows, {});
 });
 
 test('ReadRows with an unknown stream returns NOT_FOUND', async () => {

@@ -108,10 +108,9 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        # 1.25 = current released stable. 1.26 = latest. The Go BQ
-        # client supports a wide window — bump as Go's support window
-        # slides forward.
-        go: ['1.25', '1.26']
+        # The two Go releases still supported upstream. The Go BQ client
+        # needs 1.26+. Bump as Go's support window slides forward.
+        go: ['1.26', '1.27']
 
     steps:
       - name: Checkout

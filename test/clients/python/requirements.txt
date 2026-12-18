@@ -1,2 +1,2 @@
-google-cloud-bigquery==3.41.0
-pytest==8.4.2
+google-cloud-bigquery==3.47.2
+pytest==9.2.0

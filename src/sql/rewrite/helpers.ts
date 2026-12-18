@@ -411,7 +411,9 @@ export function rewriteGenerateArray(
   if (elementCast === '') {
     out.push(`generate_series(${inner})`);
   } else {
-    out.push(`list_transform(generate_series(${inner}), x -> CAST(x AS ${elementCast.slice(2)}))`);
+    out.push(
+      `list_transform(generate_series(${inner}), lambda x: CAST(x AS ${elementCast.slice(2)}))`,
+    );
   }
   return close + 1;
 }
