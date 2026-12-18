@@ -23,6 +23,11 @@ import {
 } from '../sql/queryEngine.ts';
 import type { Db } from '../storage/db.ts';
 import { getJob } from '../storage/meta.ts';
+import {
+  type TimestampOutputFormat,
+  formatTimestampCells,
+  resolveTimestampOutputFormat,
+} from '../storage/types.ts';
 import type { JobMeta } from '../storage/meta.ts';
 import type { RouteDefinition, RouteResponse } from '../types.ts';
 import { BqError } from '../util/errors.ts';
@@ -68,6 +73,7 @@ interface ParsedQueryBody {
   readonly parameters: readonly QueryParameterParsed[];
   readonly dryRun: boolean;
   readonly useQueryCache?: boolean;
+  readonly timestampOutputFormat: TimestampOutputFormat;
 }
 
 function expectBoolean(value: unknown, path: string): boolean {
@@ -86,10 +92,17 @@ function parseQueryBody(body: unknown): ParsedQueryBody {
     obj['useQueryCache'] === undefined
       ? undefined
       : expectBoolean(obj['useQueryCache'], 'useQueryCache');
+  const formatOptions =
+    obj['formatOptions'] === undefined ? {} : asObject(obj['formatOptions'], 'formatOptions');
+  const timestampOutputFormat = resolveTimestampOutputFormat(
+    formatOptions['timestampOutputFormat'],
+    formatOptions['useInt64Timestamp'],
+  );
   return {
     query,
     parameters,
     dryRun,
+    timestampOutputFormat,
     ...(useQueryCache !== undefined && { useQueryCache }),
   };
 }
@@ -140,7 +153,7 @@ export function createQueriesRoutes(db: Db): readonly RouteDefinition[] {
           ...((exec.statementType === 'SELECT' ||
             (exec.statementType === 'SCRIPT' && exec.schema.length > 0)) && {
             schema: { fields: exec.schema.map(fieldToWire) },
-            rows: exec.wireRows,
+            rows: formatTimestampCells(exec.wireRows, exec.schema, parsed.timestampOutputFormat),
           }),
           jobReference: {
             projectId: project,

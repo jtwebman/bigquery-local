@@ -12,6 +12,7 @@ import {
   duckRowToBq,
   duckTypeToBq,
   duckValueToBq,
+  formatTimestampCells,
   normalizeBqType,
 } from '../../src/storage/types.ts';
 
@@ -668,4 +669,16 @@ test('duckValueToBq: TIME with neither Date nor bigint falls back to String()', 
 test('duckValueToBq: FLOAT64 with a non-number value falls back to String()', () => {
   const field: BqField = { name: 'f', type: 'FLOAT64' };
   assert.equal(duckValueToBq('3.14', field), '3.14');
+});
+
+test('formatTimestampCells keeps sub-millisecond micros, before and after the epoch', () => {
+  const fields: BqField[] = [{ name: 'ts', type: 'TIMESTAMP' }];
+  const rows = [{ f: [{ v: '1777629600123456' }] }, { f: [{ v: '-1' }] }];
+  const cells = (format: 'FLOAT64' | 'ISO8601_STRING') =>
+    formatTimestampCells(rows, fields, format).map((r) => r.f[0]?.v);
+  assert.deepEqual(cells('ISO8601_STRING'), [
+    '2026-05-01T10:00:00.123456000000Z',
+    '1969-12-31T23:59:59.999999000000Z',
+  ]);
+  assert.deepEqual(cells('FLOAT64'), ['1777629600.123456', '-0.000001']);
 });

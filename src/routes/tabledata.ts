@@ -53,6 +53,8 @@ import {
   bqSelectExpression,
   bqValueToDuck,
   duckValueToBq,
+  formatTimestampCells,
+  resolveTimestampOutputFormat,
 } from '../storage/types.ts';
 import type { RouteDefinition, RouteResponse } from '../types.ts';
 import { BqError } from '../util/errors.ts';
@@ -380,6 +382,10 @@ export function createTabledataRoutes(
         const fields = selectedFieldsFor(schema, req.query['selectedFields']);
         const maxResults = parseMaxResults(req.query['maxResults']);
         const offset = parsePageToken(req.query['pageToken']);
+        const timestampOutputFormat = resolveTimestampOutputFormat(
+          req.query['formatOptions.timestampOutputFormat'],
+          req.query['formatOptions.useInt64Timestamp'],
+        );
 
         // Count first so totalRows is the table's true row count, not the page.
         // Small price for an emulator; the real BQ uses table metadata.
@@ -420,7 +426,7 @@ export function createTabledataRoutes(
           kind: 'bigquery#tableDataList',
           etag: `${project}:${datasetId}:${tableId}:${offset}:${maxResults}:${wireRows.length}`,
           totalRows: String(totalRows),
-          rows: wireRows,
+          rows: formatTimestampCells(wireRows, fields, timestampOutputFormat),
           ...(hasMore && { pageToken: String(nextOffset) }),
         };
         return { status: 200, body } satisfies RouteResponse;

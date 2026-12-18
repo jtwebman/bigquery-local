@@ -19,6 +19,8 @@
  *   - REPEATED        array of T; STRUCT object keyed by field name
  */
 
+import { BqError } from '../util/errors.ts';
+
 export type BqMode = 'NULLABLE' | 'REQUIRED' | 'REPEATED';
 
 export type BqType =
@@ -479,6 +481,114 @@ function timestampToWireMicros(value: unknown): string {
   if (typeof value === 'bigint') return value.toString(10);
   if (typeof value === 'number') return String(BigInt(value) * 1000n);
   return String(value);
+}
+
+// ---------------------------------------------------------------------------
+// DataFormatOptions: TIMESTAMP output format
+// ---------------------------------------------------------------------------
+
+export type TimestampOutputFormat = 'FLOAT64' | 'INT64' | 'ISO8601_STRING';
+
+const TIMESTAMP_OUTPUT_FORMATS: readonly unknown[] = [
+  'TIMESTAMP_OUTPUT_FORMAT_UNSPECIFIED',
+  'FLOAT64',
+  'INT64',
+  'ISO8601_STRING',
+];
+
+/**
+ * Resolve `formatOptions.timestampOutputFormat` and
+ * `formatOptions.useInt64Timestamp` (JSON body or query string) to one format.
+ * An explicit `timestampOutputFormat` wins. With neither set the emulator
+ * keeps INT64, which every client before @google-cloud/bigquery 9.6 asks for
+ * and reads; real BigQuery would send FLOAT64 there.
+ */
+export function resolveTimestampOutputFormat(
+  timestampOutputFormat: unknown,
+  useInt64Timestamp: unknown,
+): TimestampOutputFormat {
+  if (timestampOutputFormat !== undefined) {
+    if (!TIMESTAMP_OUTPUT_FORMATS.includes(timestampOutputFormat)) {
+      throw BqError.invalid(
+        `Invalid value for formatOptions.timestampOutputFormat: ${String(timestampOutputFormat)}`,
+        'formatOptions.timestampOutputFormat',
+      );
+    }
+    if (timestampOutputFormat !== 'TIMESTAMP_OUTPUT_FORMAT_UNSPECIFIED') {
+      return timestampOutputFormat as TimestampOutputFormat;
+    }
+  }
+  if (
+    useInt64Timestamp === undefined ||
+    useInt64Timestamp === true ||
+    useInt64Timestamp === 'true'
+  ) {
+    return 'INT64';
+  }
+  if (useInt64Timestamp === false || useInt64Timestamp === 'false') return 'FLOAT64';
+  throw BqError.invalid(
+    `Invalid value for formatOptions.useInt64Timestamp: ${String(useInt64Timestamp)}`,
+    'formatOptions.useInt64Timestamp',
+  );
+}
+
+type WireRow = { readonly f: ReadonlyArray<{ readonly v: unknown }> };
+
+/** Rewrite the TIMESTAMP cells of rows encoded by `duckValueToBq` (int64
+ *  micros strings) into `format`. Rows are returned unchanged for INT64. */
+export function formatTimestampCells<R extends WireRow>(
+  rows: readonly R[],
+  fields: readonly BqField[],
+  format: TimestampOutputFormat,
+): readonly R[] {
+  if (format === 'INT64') return rows;
+  return rows.map((row) => ({ ...row, f: formatCells(row.f, fields, format) }));
+}
+
+function formatCells(
+  cells: ReadonlyArray<{ readonly v: unknown }>,
+  fields: readonly BqField[],
+  format: TimestampOutputFormat,
+): Array<{ v: unknown }> {
+  return cells.map((cell, i) => {
+    const field = fields[i];
+    return { v: field === undefined ? cell.v : formatCellValue(cell.v, field, format) };
+  });
+}
+
+function formatCellValue(value: unknown, field: BqField, format: TimestampOutputFormat): unknown {
+  if (value === null || value === undefined) return value;
+  if (field.mode === 'REPEATED' && Array.isArray(value)) {
+    const innerField: BqField = { ...field, mode: 'NULLABLE' };
+    return (value as Array<{ v: unknown }>).map((item) => ({
+      v: formatCellValue(item.v, innerField, format),
+    }));
+  }
+  if (field.type === 'STRUCT' && field.fields !== undefined) {
+    return { f: formatCells((value as WireRow).f, field.fields, format) };
+  }
+  if (field.type !== 'TIMESTAMP') return value;
+  const micros = BigInt(String(value));
+  return format === 'ISO8601_STRING' ? microsToIso(micros) : microsToFloatSeconds(micros);
+}
+
+/** `YYYY-MM-DDTHH:MM:SS.FFFFFFFFFFFFZ`: BigQuery's documented ISO8601_STRING
+ *  form, 12 fraction digits (picoseconds), the last 6 always 0 here. */
+function microsToIso(micros: bigint): string {
+  const ms = micros >= 0n ? micros / 1000n : -((-micros + 999n) / 1000n);
+  const subMs = micros - ms * 1000n;
+  const iso = new Date(Number(ms)).toISOString();
+  return `${iso.slice(0, -1)}${String(subMs).padStart(3, '0')}000000Z`;
+}
+
+/** Seconds since epoch as a decimal string, e.g. `1777629600.123456`. */
+function microsToFloatSeconds(micros: bigint): string {
+  const sign = micros < 0n ? '-' : '';
+  const abs = micros < 0n ? -micros : micros;
+  const frac = String(abs % 1_000_000n)
+    .padStart(6, '0')
+    .replace(/0+$/, '');
+  return `${sign}${abs / 1_000_000n}.${frac === '' ? '0' : frac}`;
 }
 
 function datetimeToWire(value: unknown): string {
