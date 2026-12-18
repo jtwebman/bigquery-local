@@ -328,6 +328,7 @@ Legend: **✅ Supported**. **🚧 Planned** (on the roadmap). **❌ Not planned*
 | `tabledata.insertAll` (insertId dedup, `templateSuffix`) | ✅ |
 | `tabledata.list` (paginated, `selectedFields`) | ✅ |
 | Queries: sync query + `getQueryResults` | ✅ |
+| `formatOptions` TIMESTAMP output (`timestampOutputFormat`, `useInt64Timestamp`) on `jobs.query`, `getQueryResults` and `tabledata.list` | ✅ |
 | Jobs: insert / get / list / cancel / delete | ✅ |
 | `dryRun` on queries and jobs | ✅ |
 | Load jobs: CSV / NDJSON / Parquet (autodetect, GCS reads) | ✅ |
@@ -343,6 +344,11 @@ Legend: **✅ Supported**. **🚧 Planned** (on the roadmap). **❌ Not planned*
 | Reservations, RowAccessPolicies, IAM metadata APIs | 🚧 |
 | Federated queries (Bigtable / Spanner / Cloud SQL) | 🚧 |
 | IAM access enforcement | ❌ |
+
+With no `formatOptions`, TIMESTAMP cells come back as int64 microseconds, the
+form every `@google-cloud/bigquery` client before 9.6 asks for. Real BigQuery
+sends FLOAT64 seconds there. Client 9.6 and later ask for `ISO8601_STRING` and
+get it.
 
 ❌ The emulator accepts any (or no) credentials on purpose, so it does not
 enforce access control. The IAM and policy metadata endpoints may still land

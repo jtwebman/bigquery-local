@@ -32,7 +32,11 @@ import {
 } from '../sql/queryEngine.ts';
 import { ANON_RESULTS_DATASET } from './tables.ts';
 import type { BqField, BqMode } from '../storage/types.ts';
-import { normalizeBqType } from '../storage/types.ts';
+import {
+  formatTimestampCells,
+  normalizeBqType,
+  resolveTimestampOutputFormat,
+} from '../storage/types.ts';
 import type { RouteDefinition, RouteResponse } from '../types.ts';
 import { BqError } from '../util/errors.ts';
 import { expectLabels } from '../util/labels.ts';
@@ -1334,6 +1338,10 @@ export function createJobsRoutes(db: Db): readonly RouteDefinition[] {
           throw BqError.notFound(`Job "${project}:${jobId}" not found.`);
         }
         const maxResults = parseMaxResults(req.query['maxResults']);
+        const timestampOutputFormat = resolveTimestampOutputFormat(
+          req.query['formatOptions.timestampOutputFormat'],
+          req.query['formatOptions.useInt64Timestamp'],
+        );
 
         // Two ways to position into the result set:
         //   - pageToken: opaque, issued by us, contains the jobId binding.
@@ -1384,7 +1392,7 @@ export function createJobsRoutes(db: Db): readonly RouteDefinition[] {
           schema: { fields: schemaFields.map(fieldToWire) },
           jobReference: { projectId: project, jobId, location: 'US' },
           totalRows: String(totalRows),
-          rows,
+          rows: formatTimestampCells(rows, schemaFields, timestampOutputFormat),
           ...(hasMore && { pageToken: encodeQueryPageToken(jobId, nextStart) }),
           jobComplete: meta.state === 'DONE',
           cacheHit: false,
