@@ -270,9 +270,16 @@ const POSITIONAL_PREFIX = '__positional_';
 function nameQuestionMarks(sql: string): { sql: string; positionalCount: number } {
   let positionalCount = 0;
   const parts = tokenize(sql).map((tok) => {
+    if (tok.kind === 'parameter' && tok.value.slice(1).startsWith(POSITIONAL_PREFIX)) {
+      throw BqError.invalid(
+        `EXECUTE IMMEDIATE: parameter names starting with ${POSITIONAL_PREFIX} are reserved.`,
+        'query',
+      );
+    }
     if (tok.kind !== 'operator' || tok.value !== '?') return tok.value;
     positionalCount += 1;
-    return `@${POSITIONAL_PREFIX}${positionalCount - 1}`;
+    // The space keeps a following word, as in `?AND`, out of the name.
+    return `@${POSITIONAL_PREFIX}${positionalCount - 1} `;
   });
   return { sql: parts.join(''), positionalCount };
 }

@@ -175,6 +175,24 @@ test('a `?` placeholder the translation repeats still takes one USING value', as
   assert.equal(v, '09:00');
 });
 
+test('a `?` touching the next word keeps that word', async () => {
+  const v = await scalar(`
+    DECLARE result INT64;
+    EXECUTE IMMEDIATE 'SELECT COUNT(*) FROM UNNEST([1, 2, 3]) AS x WHERE x>=?AND x<=?'
+      INTO result USING 2, 3;
+    SELECT result;
+  `);
+  assert.equal(v, '2');
+});
+
+test('a parameter named like a generated positional one is refused', async () => {
+  const { status, json } = await postQuery(
+    "EXECUTE IMMEDIATE 'SELECT @__positional_0 + ?' USING 1, 5 AS __positional_0",
+  );
+  assert.equal(status, 400);
+  assert.match(JSON.stringify(json), /reserved/);
+});
+
 test('USING values come from caller-scope expressions', async () => {
   const v = await scalar(`
     DECLARE base INT64 DEFAULT 100;
