@@ -333,3 +333,73 @@ test('PARSE_TIMESTAMP reads offsets, Z, epoch seconds and fractional seconds', a
     'Invalid result from parsing function',
   );
 });
+
+// Expected values in the two tests below are real BigQuery results.
+test('PARSE_* reads a week number with a weekday', async () => {
+  const cases: Array<[string, string, string]> = [
+    ['%Y %U %a', '2026 00 Sun', '2025-12-28'],
+    ['%Y %W %a', '2026 00 Mon', '2025-12-29'],
+    ['%Y %W %a', '2026 00 Sun', '2026-01-04'],
+    ['%Y %U %w', '2026 03 0', '2026-01-18'],
+    ['%Y %U %w', '2026 03 6', '2026-01-24'],
+    ['%Y %W %u', '2026 03 7', '2026-01-25'],
+    ['%Y %W %w', '2026 03 0', '2026-01-25'],
+    ['%G %V %a', '2026 01 Sun', '2026-01-04'],
+    ['%G %V %u', '2020 53 7', '2021-01-03'],
+    ['%g %V %u', '26 03 1', '2026-01-12'],
+    ['%Y %a', '2026 Mon', '2026-01-01'],
+    ['%V %u', '03 1', '1970-01-01'],
+    ['%Y %V %u', '2026 03 1', '2026-01-01'],
+    // The element later in the format wins.
+    ['%Y %m %d %W %a', '2026 05 05 03 Mon', '2026-01-19'],
+    ['%Y %W %a %m %d', '2026 03 Mon 05 05', '2026-05-05'],
+    ['%Y %j %W %a', '2026 100 03 Mon', '2026-01-19'],
+    ['%Y %W %a %j', '2026 03 Mon 100', '2026-04-10'],
+  ];
+  for (const [format, text, expected] of cases) {
+    assert.equal(
+      await scalar(`SELECT PARSE_DATE('${format}', '${text}') AS x`),
+      expected,
+      `${format} <- ${text}`,
+    );
+  }
+  assert.equal(
+    await scalar("SELECT PARSE_DATETIME('%Y %W %a %H:%M', '2026 03 Mon 10:30') AS x"),
+    '2026-01-19T10:30:00',
+  );
+  assert.equal(
+    await scalar(
+      "SELECT PARSE_TIMESTAMP('%Y %W %a %H %Z', '2026 03 Mon 10 America/Los_Angeles') AS x",
+    ),
+    utcMicros(2026, 1, 19, 18),
+  );
+  await rejects(
+    "SELECT PARSE_DATE('%G %V %u', '2021 53 1')",
+    'Invalid ISO week 53 specified for ISO year 2021',
+  );
+  await rejects(
+    "SELECT PARSE_DATE('%Y %U %a', '2026 54 Sun')",
+    'Failed to parse input string "2026 54 Sun"',
+  );
+});
+
+test('FORMAT_TIMESTAMP prints a flagged zone element as Pacific time with no offset', async () => {
+  const winter = "TIMESTAMP '2026-01-15 12:00:00+00'";
+  const summer = "TIMESTAMP '2026-07-15 12:00:00+00'";
+  const cases: Array<[string, string]> = [
+    [`'%#Z', ${summer}, ${LA}`, 'pdt'],
+    [`'%#Z', ${winter}, '+05:30'`, 'pst'],
+    [`'%#Z', ${winter}, 'Asia/Tokyo'`, 'pst'],
+    [`'%#Z', ${summer}, 'Europe/Paris'`, 'pdt'],
+    [`'%#Z', ${winter}`, 'pst'],
+    [
+      `'%^Z|%-Z|%8Z|%_z|%5z|%-z', ${summer}, 'Asia/Kolkata'`,
+      'PST|PST|     PST|+   0|    +00000|+0',
+    ],
+    [`'%-z', ${winter}, ${LA}`, '+0'],
+    [`'%-z', ${winter}, '+05:30'`, '+0'],
+  ];
+  for (const [args, expected] of cases) {
+    assert.equal(await scalar(`SELECT FORMAT_TIMESTAMP(${args}) AS x`), expected, args);
+  }
+});

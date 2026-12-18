@@ -1,6 +1,6 @@
 {
   "name": "bigquery-local",
-  "version": "1.0.3",
+  "version": "1.0.4",
   "description": "Node.js + DuckDB local emulator for the Google BigQuery REST API. Drop-in for testing, CI, and local dev — with working PATCH.",
   "type": "module",
   "engines": {

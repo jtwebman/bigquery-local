@@ -51,6 +51,28 @@ test('formatDateTime prints offsets, epoch seconds and glibc flags', () => {
   );
 });
 
+// BigQuery prints Pacific time for a flagged %Z, PDT when the zone asked for
+// is on daylight time. These cases follow the zone data for that choice.
+test('formatDateTime picks PST or PDT by daylight time in the zone', () => {
+  const cases: Array<[string, string, string]> = [
+    ['2026-01-15T12:00:00', 'Australia/Sydney', 'pdt'],
+    ['2026-07-15T12:00:00', 'Australia/Sydney', 'pst'],
+    ['2016-11-15T12:00:00', 'Europe/Istanbul', 'pst'],
+    ['2011-07-15T12:00:00', 'Europe/Moscow', 'pst'],
+    ['2027-01-15T12:00:00', 'America/Vancouver', 'pst'],
+    ['2026-07-15T12:00:00', 'America/Punta_Arenas', 'pst'],
+    ['2026-07-15T12:00:00', 'Europe/Paris', 'pdt'],
+    ['0050-01-15T00:00:00', 'America/Los_Angeles', 'pst'],
+    ['0050-07-15T00:00:00', 'Asia/Kolkata', 'pst'],
+    ['2026-07-15T12:00:00', 'europe/paris', 'pdt'],
+    ['2026-07-15T12:00:00', 'UTC-8', 'pst'],
+    ['2026-07-15T12:00:00', 'Nowhere/Zone', 'pst'],
+  ];
+  for (const [instant, zone, expected] of cases) {
+    assert.equal(formatDateTime('TIMESTAMP', '%#Z', us(instant), 0, zone), expected, zone);
+  }
+});
+
 test('formatDateTime prints week, ISO and day elements at year boundaries', () => {
   const cases: Array<[string, string, string]> = [
     ['2013-12-31', '%U %V %W %G %g %j %J', '52 01 52 2014 14 365 002'],
@@ -113,9 +135,8 @@ test('parseDateTime reads O, ISO, week and day of year elements', () => {
       'error: ISO Year 2014 has 364 days, but the specified day of year was 365',
     ],
     ['%G %V', '2014 53', 'error: Invalid ISO week 53 specified for ISO year 2014'],
-    ['%g %V %u', '15 10 1', 'error: ISO parse elements are not supported yet'],
+    ['%g %V', '15 10', '2015-03-02 00:00:00.000000'],
     ['%Y %U', '1970 53', 'error: Week number 53 is invalid for year 1970'],
-    ['%Y %W %a', '2015 10 Mon', 'error: Weekday parse elements are not supported yet'],
     [
       '%j %m %d',
       '60 02 30',
