@@ -185,6 +185,16 @@ test('a `?` touching the next word keeps that word', async () => {
   assert.equal(v, '2');
 });
 
+test('a `?` inside TIMESTAMP_ADD and TIMESTAMP_SUB intervals takes its USING value', async () => {
+  const v = await scalar(`
+    DECLARE result STRING;
+    EXECUTE IMMEDIATE "SELECT FORMAT_TIMESTAMP('%H', TIMESTAMP_SUB(TIMESTAMP_ADD(TIMESTAMP '2024-01-01 00:00:00', INTERVAL (?) HOUR), INTERVAL @back HOUR))"
+      INTO result USING 5, 2 AS back;
+    SELECT result;
+  `);
+  assert.equal(v, '03');
+});
+
 test('a parameter named like a generated positional one is refused', async () => {
   const { status, json } = await postQuery(
     "EXECUTE IMMEDIATE 'SELECT @__positional_0 + ?' USING 1, 5 AS __positional_0",

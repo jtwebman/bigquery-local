@@ -28,9 +28,12 @@ new major version. The supported surface is:
 - every row marked ✅ in [Feature status](#feature-status), over REST and gRPC;
 - the CLI flags in [CLI](#cli) and the default ports 9050 and 9060;
 - the library exports of `bigquery-local` and `bigquery-local/auth`;
-- the Docker image `jtwebman/bigquery-local` for amd64 and arm64;
-- database files: a file written by one 1.x release opens in every later 1.x
-  release (see [Database files across versions](#database-files-across-versions)).
+- the Docker image `jtwebman/bigquery-local` for amd64 and arm64.
+
+A minor release may move to a newer DuckDB file format. Its release notes say
+when it does, and
+[Database files across versions](#database-files-across-versions) shows how to
+convert a file back.
 
 Rows marked 🚧 are not part of that promise until they ship. A SQL function we
 have not mapped yet returns a clear "unsupported" error, and mapping it later

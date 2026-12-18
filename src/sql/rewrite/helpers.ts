@@ -457,8 +457,7 @@ export function rewriteTimestampArith(ctx: RewriteCtx, op: '-' | '+'): number {
     throw BqError.invalid(`${funcName} requires two arguments.`, funcName);
   }
   const arg1 = tr(parenIdx + 1, commaIdx).trim();
-  // Arg 2 is the INTERVAL clause; pass through verbatim.
-  const arg2 = sliceTokens(tokens, commaIdx + 1, close).trim();
+  const arg2 = tr(commaIdx + 1, close).trim();
   out.push(`(${arg1} ${op} ${arg2})`);
   return close + 1;
 }
