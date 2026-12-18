@@ -615,8 +615,8 @@ test('translate: rewrite combinators reject wrong argument counts', () => {
   bad('SELECT SAFE_DIVIDE(1)'); // rewriteTwoArg: needs two
   bad('SELECT TIMESTAMP_SUB(x)'); // rewriteTimestampArith: needs two
   bad('SELECT PARSE_JSON(a, b)'); // rewriteOneArg: needs exactly one
-  bad('SELECT TIMESTAMP_TRUNC(x)'); // rewritePartArg2: needs (ts, PART)
-  bad('SELECT DATE_TRUNC(x)'); // dateTrunc: needs (date, PART)
+  bad('SELECT TIMESTAMP_TRUNC(x)'); // needs (ts, PART)
+  bad('SELECT DATE_TRUNC(x)'); // needs (date, PART)
   bad('SELECT DATE_DIFF(a)'); // rewriteDiff: needs three (first comma)
   bad('SELECT DATE_DIFF(a, b)'); // rewriteDiff: needs three (second comma)
   bad('SELECT GENERATE_DATE_ARRAY()'); // rewriteGenerateArray: needs (start, end)

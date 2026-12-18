@@ -34,17 +34,20 @@ after(async () => {
   await db.close();
 });
 
-async function run(query: string): Promise<{ status: number; body: unknown }> {
+async function run(
+  query: string,
+  queryParameters?: unknown[],
+): Promise<{ status: number; body: unknown }> {
   const res = await fetch(`${server.url}/projects/${PROJECT}/queries`, {
     method: 'POST',
     headers: { 'content-type': 'application/json' },
-    body: JSON.stringify({ query }),
+    body: JSON.stringify({ query, queryParameters, parameterMode: 'NAMED' }),
   });
   return { status: res.status, body: await res.json() };
 }
 
-async function scalar(query: string): Promise<unknown> {
-  const { status, body } = await run(query);
+async function scalar(query: string, queryParameters?: unknown[]): Promise<unknown> {
+  const { status, body } = await run(query, queryParameters);
   assert.equal(status, 200, JSON.stringify(body));
   const rows = (body as { rows: Array<{ f: Array<{ v: unknown }> }> }).rows;
   return unwrapV(rows[0]?.f[0]?.v);
@@ -179,4 +182,59 @@ test('an unknown zone is an invalid query naming the zone', async () => {
   const { status, body } = await run(`SELECT DATE(${TS}, 'Mars/Base') AS x`);
   assert.equal(status, 400);
   assert.match(JSON.stringify(body), /Invalid time zone: Mars\/Base/);
+});
+
+test('DATETIME(timestamp, zone) reads the zone from a column or a parameter', async () => {
+  assert.match(
+    String(await scalar(`SELECT DATETIME(${TS}, z) AS x FROM (SELECT ${LA} AS z) AS t`)),
+    /^2026-01-14T19:30:00/,
+  );
+  const tz = {
+    name: 'tz',
+    parameterType: { type: 'STRING' },
+    parameterValue: { value: 'America/Los_Angeles' },
+  };
+  assert.match(
+    String(await scalar(`SELECT DATETIME(${TS}, @tz) AS x`, [tz])),
+    /^2026-01-14T19:30:00/,
+  );
+});
+
+test('DATETIME(date, time) takes the time from a column', async () => {
+  assert.match(
+    String(
+      await scalar(
+        "SELECT DATETIME(DATE '2026-01-15', t) AS x FROM (SELECT TIME '10:20:30' AS t) AS s",
+      ),
+    ),
+    /^2026-01-15T10:20:30/,
+  );
+});
+
+test('a zone written in the string wins over the zone argument', async () => {
+  assert.equal(await utc(`TIMESTAMP('2026-01-14 19:30:00+00', ${LA})`), '2026-01-14 19:30:00');
+  assert.equal(
+    await utc(`PARSE_TIMESTAMP('%Y-%m-%d %H:%M %z', '2026-01-14 19:30 +0100', ${LA})`),
+    '2026-01-14 18:30:00',
+  );
+});
+
+test('FORMAT_TIMESTAMP keeps a literal %% before z', async () => {
+  assert.equal(await scalar(`SELECT FORMAT_TIMESTAMP('%Y %%z', ${TS}) AS x`), '2026 %z');
+});
+
+test('WEEK truncation starts on Sunday, or on the day WEEK(<day>) names', async () => {
+  // 2026-01-15 is a Thursday.
+  assert.equal(await utc(`TIMESTAMP_TRUNC(${TS}, WEEK)`), '2026-01-11 00:00:00');
+  assert.equal(await utc(`TIMESTAMP_TRUNC(${TS}, WEEK(MONDAY))`), '2026-01-12 00:00:00');
+  assert.equal(await utc(`TIMESTAMP_TRUNC(${TS}, ISOWEEK)`), '2026-01-12 00:00:00');
+  assert.equal(await utc(`TIMESTAMP_TRUNC(${TS}, WEEK, ${LA})`), '2026-01-11 08:00:00');
+  assert.equal(
+    await scalar("SELECT DATE_TRUNC(DATE '2026-01-15', WEEK(FRIDAY)) AS x"),
+    '2026-01-09',
+  );
+  assert.match(
+    String(await scalar("SELECT DATETIME_TRUNC(DATETIME '2026-01-15 10:00:00', WEEK) AS x")),
+    /^2026-01-11T00:00:00/,
+  );
 });

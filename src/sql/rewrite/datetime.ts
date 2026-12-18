@@ -8,14 +8,13 @@ import {
   rewriteDiff,
   rewriteGenerateArray,
   rewriteOneArg,
-  rewritePartArg2,
   rewriteTimestampArith,
   rewriteTwoArg,
   skipWhitespace,
   splitCallArgs,
 } from './helpers.ts';
 
-const OFFSET_ZONE = /^[+-]\d{1,2}(:\d{1,2})?$/;
+const OFFSET_ZONE = /^[+-]\d{1,2}(:\d{2})?$/;
 
 // A literal zone is checked here so a bad one fails with BigQuery's message;
 // a zone read from a column fails in DuckDB instead.
@@ -101,52 +100,57 @@ function extract(c: RewriteCtx): number {
   return close + 1;
 }
 
-// DuckDB date_trunc returns TIMESTAMP (cast to DATE); BQ weeks start Sunday,
-// DuckDB 'week' starts Monday — shift a day each side so it lands on Sunday.
-function dateTrunc(c: RewriteCtx): number {
-  const { tokens, parenIdx, endIdx, out, funcName, tr } = c;
-  const close = findMatchingClose(tokens, parenIdx, endIdx);
-  const commaIdx = findTopLevelComma(tokens, parenIdx + 1, close);
-  if (commaIdx === null) {
-    throw BqError.invalid('DATE_TRUNC requires (date, PART).', funcName);
+// BigQuery weeks start on Sunday, or on the day WEEK(<day>) names; DuckDB's
+// 'week' starts on Monday. Shift by the days between the two.
+const WEEK_START_SHIFT: Readonly<Record<string, number>> = {
+  monday: 0,
+  sunday: 1,
+  saturday: 2,
+  friday: 3,
+  thursday: 4,
+  wednesday: 5,
+  tuesday: 6,
+};
+
+function truncSql(part: string, x: string): string {
+  const unit = part.replace(/\s+/g, '').toLowerCase();
+  const week = /^week(?:\((\w+)\))?$/.exec(unit);
+  const shift = week === null ? undefined : WEEK_START_SHIFT[week[1] ?? 'sunday'];
+  if (unit === 'isoweek' || shift === 0) {
+    return `date_trunc('week', ${x})`;
   }
-  const dateArg = tr(parenIdx + 1, commaIdx).trim();
-  const part = sliceTokens(tokens, commaIdx + 1, close)
-    .trim()
-    .toLowerCase();
-  if (part === 'week') {
-    out.push(`CAST((date_trunc('week', ${dateArg} + INTERVAL 1 DAY) - INTERVAL 1 DAY) AS DATE)`);
-  } else {
-    out.push(`date_trunc('${part}', ${dateArg})::DATE`);
+  if (shift !== undefined) {
+    return `(date_trunc('week', ${x} + INTERVAL ${shift} DAY) - INTERVAL ${shift} DAY)`;
   }
-  return close + 1;
+  return `date_trunc('${unit}', ${x})`;
+}
+
+// X_TRUNC(x, part[, zone]). With a zone, TIMESTAMP_TRUNC truncates the wall
+// time there.
+function trunc(wrap: (sql: string) => string): CallHandler {
+  return (c: RewriteCtx): number => {
+    const { tokens, parenIdx, endIdx, out, funcName, tr } = c;
+    const close = findMatchingClose(tokens, parenIdx, endIdx);
+    const comma1 = findTopLevelComma(tokens, parenIdx + 1, close);
+    if (comma1 === null) {
+      throw BqError.invalid(`${funcName} requires (value, PART).`, funcName);
+    }
+    const comma2 = findTopLevelComma(tokens, comma1 + 1, close);
+    const x = tr(parenIdx + 1, comma1).trim();
+    const part = sliceTokens(tokens, comma1 + 1, comma2 ?? close);
+    if (comma2 === null) {
+      out.push(wrap(truncSql(part, x)));
+    } else {
+      const zone = zoneArg(tr(comma2 + 1, close).trim());
+      out.push(`bq_from_zone(${truncSql(part, `bq_in_zone(${x}, ${zone})`)}, ${zone})`);
+    }
+    return close + 1;
+  };
 }
 
 // `byArity` returns DuckDB SQL for a given translated arg list, or null to
 // pass through. (The `NAME '...'` typed-literal form isn't a call, so it
 // never reaches here.)
-// TIMESTAMP_TRUNC(ts, part[, zone]) truncates the wall time in the zone.
-function timestampTrunc(c: RewriteCtx): number {
-  const { tokens, parenIdx, endIdx, out, funcName, tr } = c;
-  const close = findMatchingClose(tokens, parenIdx, endIdx);
-  const comma1 = findTopLevelComma(tokens, parenIdx + 1, close);
-  if (comma1 === null) {
-    throw BqError.invalid(`${funcName} requires (timestamp, PART).`, funcName);
-  }
-  const comma2 = findTopLevelComma(tokens, comma1 + 1, close);
-  const ts = tr(parenIdx + 1, comma1).trim();
-  const part = sliceTokens(tokens, comma1 + 1, comma2 ?? close)
-    .trim()
-    .toLowerCase();
-  if (comma2 === null) {
-    out.push(`date_trunc('${part}', ${ts})`);
-  } else {
-    const zone = zoneArg(tr(comma2 + 1, close).trim());
-    out.push(`bq_from_zone(date_trunc('${part}', bq_in_zone(${ts}, ${zone})), ${zone})`);
-  }
-  return close + 1;
-}
-
 function arityCtor(byArity: (args: string[]) => string | null): CallHandler {
   return (c: RewriteCtx): number => {
     const { tokens, i, parenIdx, endIdx, out, funcName } = c;
@@ -163,18 +167,31 @@ function arityCtor(byArity: (args: string[]) => string | null): CallHandler {
 
 // DuckDB's strftime needs a constant format and knows no zone, so the zone
 // elements become marker characters there and bq_zone_marks fills them in.
+// chr(4) holds a literal %% out of the way.
 function formatTimestamp(fmt: string, ts: string, zone = "'UTC'"): string {
   const z = zoneArg(zone);
-  const marked = `replace(replace(replace(${fmt}, '%Ez', chr(1)), '%z', chr(2)), '%Z', chr(3))`;
+  let marked = `replace(${fmt}, '%%', chr(4))`;
+  for (const [element, mark] of [
+    ['%Ez', 1],
+    ['%z', 2],
+    ['%Z', 3],
+  ] as const) {
+    marked = `replace(${marked}, '${element}', chr(${mark}))`;
+  }
+  marked = `replace(${marked}, chr(4), '%%')`;
   return `bq_zone_marks(strftime(bq_in_zone(${ts}, ${z}), ${marked}), ${ts}, ${z})`;
 }
 
 // DATETIME(timestamp, zone) and DATETIME(date, time) differ only in the type
-// of the second argument, which is not known here. A string literal is a zone.
+// of the second argument. DuckDB folds typeof() at bind time, and CASE runs
+// only the branch a row takes.
 function datetimeOf2(first: string, second: string): string {
-  return second.startsWith("'")
-    ? `bq_in_zone(${first}, ${zoneArg(second)})`
-    : `(CAST(${first} AS DATE) + CAST(${second} AS TIME))`;
+  if (second.startsWith("'")) {
+    return `bq_in_zone(${first}, ${zoneArg(second)})`;
+  }
+  return `(CASE WHEN typeof(${second}) = 'VARCHAR'
+    THEN bq_in_zone(${first}, CAST(${second} AS VARCHAR))
+    ELSE CAST(${first} AS DATE) + CAST(${second} AS TIME) END)`;
 }
 
 export const datetimeHandlers: ReadonlyArray<[string, CallHandler]> = [
@@ -201,9 +218,9 @@ export const datetimeHandlers: ReadonlyArray<[string, CallHandler]> = [
   ['DATETIME_ADD', (c) => rewriteTwoArg(c, (d, iv) => `(${d} + ${iv})`)],
   ['DATETIME_SUB', (c) => rewriteTwoArg(c, (d, iv) => `(${d} - ${iv})`)],
   ['EXTRACT', extract],
-  ['TIMESTAMP_TRUNC', timestampTrunc],
-  ['DATETIME_TRUNC', (c) => rewritePartArg2(c, 'date_trunc', '')],
-  ['DATE_TRUNC', dateTrunc],
+  ['TIMESTAMP_TRUNC', trunc((sql) => sql)],
+  ['DATETIME_TRUNC', trunc((sql) => sql)],
+  ['DATE_TRUNC', trunc((sql) => `CAST(${sql} AS DATE)`)],
   [
     'FORMAT_TIMESTAMP',
     arityCtor(([fmt, ts, zone]) =>

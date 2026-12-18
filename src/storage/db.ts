@@ -233,7 +233,12 @@ export async function createDb(config: DbConfig = {}): Promise<Db> {
   for (const macro of [
     `bq_tz(z) AS regexp_replace(z, '^([+-])', 'GMT\\1')`,
     'bq_in_zone(ts, z) AS timezone(bq_tz(z), CAST(ts AS TIMESTAMPTZ))',
-    'bq_from_zone(dt, z) AS timezone(bq_tz(z), CAST(dt AS TIMESTAMP))',
+    // A zone written in the value itself wins over the argument.
+    `bq_from_zone(dt, z) AS CASE
+      WHEN regexp_matches(CAST(dt AS VARCHAR),
+        '\\d:\\d\\d(:\\d\\d(\\.\\d*)?)?(\\s*([zZ]|[+-]\\d{1,2}(:?\\d\\d)?)|\\s+[A-Za-z_]+(/[A-Za-z_+-]+)+)$')
+        THEN CAST(dt AS TIMESTAMPTZ)
+      ELSE timezone(bq_tz(z), CAST(dt AS TIMESTAMP)) END`,
     `bq_offset_text(s, sep) AS printf('%s%02d%s%02d',
       CASE WHEN s < 0 THEN '-' ELSE '+' END, abs(s) // 3600, sep, abs(s) % 3600 // 60)`,
     `bq_utc_offset(ts, z, sep) AS bq_offset_text(
