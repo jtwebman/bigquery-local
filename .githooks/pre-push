@@ -2,7 +2,7 @@
 # The JS test suite runs before push (~2 min). It's slower than the
 # pre-commit checks, so it gates push rather than every commit.
 # Python/Go/coverage stay in CI. Skip with `git push --no-verify`.
-# --test-force-exit: Node 24 can hang on event-loop teardown after a file's
-# tests finish (see ci.yml), which stalled the push indefinitely.
+# No --test-force-exit: a handle leaked past a file's last test should hang
+# here, not be hidden.
 set -e
-npm test -- --test-force-exit
+npm test

@@ -226,7 +226,7 @@ export async function createDb(config: DbConfig = {}): Promise<Db> {
       bq_st_distance(g1, g2) <= m
   `);
   // SHA512 via the community crypto extension's crypto_hash('sha2-512', x):
-  // native (no JS-callback ThreadSafeFunction to leak), returns BYTES like BQ.
+  // native, returns BYTES like BQ.
   await loadExtension(connection, 'crypto', 'INSTALL crypto FROM community');
   // BIGNUMERIC alias: real BQ BIGNUMERIC is DECIMAL(76, 38); DuckDB caps DECIMAL
   // precision at 38, so we back it with DECIMAL(38, 9) — same as NUMERIC. The
@@ -381,6 +381,11 @@ export async function createDb(config: DbConfig = {}): Promise<Db> {
         output.flush();
       });
       connection.registerScalarFunction(f);
+      // DuckDB keeps its own copy. Until this handle is destroyed too, closing
+      // the database does not release the JS callback, and the callback holds
+      // Node's event loop open so the process never exits. Upstream unrefs it
+      // from @duckdb/node-api 1.5.5-r.4 (duckdb/duckdb-node-neo@35f517b).
+      f.destroySync();
     },
     onClose(hook) {
       ensureOpen();

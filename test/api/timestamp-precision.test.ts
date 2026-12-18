@@ -212,6 +212,24 @@ test('insertAll keeps microseconds for every TIMESTAMP input form', async () => 
   ]);
 });
 
+test('insertAll takes epoch seconds written with an exponent', async () => {
+  await createTable('ts_exponent');
+  await insertAll('ts_exponent', [
+    // A JS number this small prints as `1e-7`: a tenth of a microsecond.
+    { k: 'number_tiny', ts: 1e-7 },
+    { k: 'string_mantissa', ts: '1.767323045123456e9' },
+    { k: 'string_negative_exponent', ts: '1767323045123456E-6' },
+    { k: 'string_short', ts: '1.7e9' },
+  ]);
+  const rows = await query(`SELECT k, ts FROM \`${DATASET}.ts_exponent\` ORDER BY k`);
+  assert.deepEqual(rows, [
+    ['number_tiny', '0'],
+    ['string_mantissa', TS_MICROS],
+    ['string_negative_exponent', TS_MICROS],
+    ['string_short', '1700000000000000'],
+  ]);
+});
+
 test('insertAll keeps microseconds for DATETIME with a T or a space', async () => {
   await createTable('dt_forms');
   await insertAll('dt_forms', [
@@ -306,6 +324,29 @@ for (const [sourceFormat, contents] of Object.entries({
     });
     assert.deepEqual(await query(`SELECT ts, dt, tm FROM \`${DATASET}.${tableId}\``), [
       [TS_MICROS, DT, TM],
+    ]);
+  });
+}
+
+for (const [sourceFormat, contents] of Object.entries({
+  NEWLINE_DELIMITED_JSON: '{"k":"a","ts":1.767323045123456e9}\n{"k":"b","ts":"1.7e9"}\n',
+  CSV: 'k,ts\na,1.767323045123456e9\nb,1.7e9\n',
+})) {
+  test(`a ${sourceFormat} load job takes epoch seconds written with an exponent`, async () => {
+    const tableId = `load_exponent_${sourceFormat.toLowerCase()}`;
+    OBJECTS.set(`bq-load/${tableId}`, Buffer.from(contents));
+    await runJob({
+      load: {
+        sourceUris: [`gs://bq-load/${tableId}`],
+        sourceFormat,
+        skipLeadingRows: sourceFormat === 'CSV' ? 1 : undefined,
+        schema: { fields: FIELDS.slice(0, 2) },
+        destinationTable: { projectId: PROJECT, datasetId: DATASET, tableId },
+      },
+    });
+    assert.deepEqual(await query(`SELECT k, ts FROM \`${DATASET}.${tableId}\` ORDER BY k`), [
+      ['a', TS_MICROS],
+      ['b', '1700000000000000'],
     ]);
   });
 }
