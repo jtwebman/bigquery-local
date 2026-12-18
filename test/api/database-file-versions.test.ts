@@ -33,31 +33,31 @@ after(() => rm(dir, { recursive: true, force: true }));
 const POPULATE = [
   'CREATE SCHEMA ds',
   `CREATE TABLE \`ds.t\` AS
-     SELECT 1 AS id, 'one' AS name, TIMESTAMP '2026-01-15 03:30:00.123456+00' AS ts,
-       ST_GEOGPOINT(1, 2) AS g, NUMERIC '1.5' AS n, BIGNUMERIC '2.25' AS bn,
-       JSON '{"k":1}' AS j, STRUCT(1 AS x, 'y' AS z) AS s, [1, 2] AS a
+     SELECT CAST(1 AS INT64) AS id, 'one' AS name, TIMESTAMP '2026-01-15 03:30:00.123456+00' AS ts,
+       ST_GEOGPOINT(1, 2) AS g, NUMERIC '1.5' AS n, JSON '{"k":1}' AS j,
+       STRUCT(1 AS x, 'y' AS z) AS s, [1, 2] AS a, TRUE AS b, 0.25 AS f, b'hi' AS bt,
+       DATE '2026-01-15' AS d, DATETIME '2026-01-15 10:20:30.5' AS dt, TIME '10:20:30' AS tm
      UNION ALL SELECT 2, 'two', TIMESTAMP '2026-01-16 00:00:00+00', ST_GEOGPOINT(3, 4),
-       NUMERIC '-3.5', BIGNUMERIC '0.5', JSON '[2]', STRUCT(2 AS x, 'w' AS z), [3]`,
+       NUMERIC '-3.5', JSON '[2]', STRUCT(2 AS x, 'w' AS z), [3], FALSE, -1.5, b'',
+       DATE '1999-12-31', DATETIME '1999-12-31 23:59:59', TIME '00:00:00'`,
   'CREATE VIEW `ds.v` AS SELECT id, UPPER(name) AS loud FROM `ds.t` WHERE id > 1',
   'CREATE FUNCTION `ds.twice`(x INT64) AS (x * 2)',
 ];
 const READS: ReadonlyArray<readonly [string, unknown[][]]> = [
   [
-    `SELECT id, name, CAST(ts AS STRING), ST_ASTEXT(g), n, bn,
-       TO_JSON_STRING(j), s.z, ARRAY_LENGTH(a) FROM \`ds.t\` ORDER BY id`,
+    `SELECT id, name, CAST(ts AS STRING), ST_ASTEXT(g), n, TO_JSON_STRING(j), s.x, s.z,
+       TO_JSON_STRING(a), b, f, TO_BASE64(bt), d, dt, tm FROM \`ds.t\` ORDER BY id`,
     [
       [
-        '1',
-        'one',
-        '2026-01-15 03:30:00.123456+00',
-        'POINT(1 2)',
-        '1.5',
-        '2.25',
-        '{"k":1}',
-        'y',
-        '2',
+        ...['1', 'one', '2026-01-15 03:30:00.123456+00', 'POINT(1 2)', '1.5', '{"k":1}'],
+        ...['1', 'y', '[1,2]', 'true', '0.25', 'aGk=', '2026-01-15'],
+        ...['2026-01-15T10:20:30.5', '10:20:30'],
       ],
-      ['2', 'two', '2026-01-16 00:00:00+00', 'POINT(3 4)', '-3.5', '0.5', '[2]', 'w', '1'],
+      [
+        ...['2', 'two', '2026-01-16 00:00:00+00', 'POINT(3 4)', '-3.5', '[2]'],
+        ...['2', 'w', '[3]', 'false', '-1.5', '', '1999-12-31'],
+        ...['1999-12-31T23:59:59', '00:00:00'],
+      ],
     ],
   ],
   ['SELECT id, loud FROM `ds.v`', [['2', 'TWO']]],
