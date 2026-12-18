@@ -2,8 +2,8 @@
  * BL-047 — BQ hash & fingerprint functions.
  *
  * MD5 / SHA1 / SHA256 wrap DuckDB's hex-returning builtins in unhex() so the
- * result is BYTES like BQ. SHA512 uses the community crypto extension's
- * crypto_hash('sha2-512', x). FARM_FINGERPRINT stays unsupported — it needs
+ * result is BYTES like BQ. SHA512 has no DuckDB builtin and is hashed in
+ * Node. FARM_FINGERPRINT stays unsupported — it needs
  * FarmHash specifically, which DuckDB's generic hash() doesn't match.
  */
 
@@ -75,7 +75,7 @@ test('MD5 returns BYTES (base64 on the wire), matching BQ', async () => {
   assert.equal(await scalar("SELECT MD5('abc') AS x"), 'kAFQmDzST7DWlj99KOF/cg==');
 });
 
-test("SHA512('abc') matches the known vector (crypto extension)", async () => {
+test("SHA512('abc') matches the known vector", async () => {
   assert.equal(
     await scalar("SELECT TO_HEX(SHA512('abc')) AS x"),
     'ddaf35a193617abacc417349ae20413112e6fa4e89a97ea20a9eeee64b55d39a2192992a274fc1a836ba3c23a3feebbd454d4423643ce80e2a9ac94fa54ca49f',
@@ -84,6 +84,35 @@ test("SHA512('abc') matches the known vector (crypto extension)", async () => {
 
 test('SHA512(NULL) is NULL', async () => {
   assert.equal(await scalar('SELECT SHA512(CAST(NULL AS STRING)) AS x'), null);
+});
+
+test('SHA512 of a column is NULL on NULL rows and a digest on the rest', async () => {
+  const { json } = await postQuery(
+    "SELECT TO_HEX(SHA512(s)) AS h FROM UNNEST(['abc', CAST(NULL AS STRING)]) AS s ORDER BY h",
+  );
+  const rows = (json as { rows: Array<{ f: Array<{ v: unknown }> }> }).rows;
+  assert.deepEqual(
+    rows.map((r) => r.f[0]?.v),
+    [
+      null,
+      'ddaf35a193617abacc417349ae20413112e6fa4e89a97ea20a9eeee64b55d39a2192992a274fc1a836ba3c23a3feebbd454d4423643ce80e2a9ac94fa54ca49f',
+    ],
+  );
+});
+
+test('SHA512 hashes BYTES input as raw bytes', async () => {
+  assert.equal(
+    await scalar("SELECT TO_HEX(SHA512(FROM_HEX('616263'))) AS x"),
+    'ddaf35a193617abacc417349ae20413112e6fa4e89a97ea20a9eeee64b55d39a2192992a274fc1a836ba3c23a3feebbd454d4423643ce80e2a9ac94fa54ca49f',
+  );
+});
+
+test('SHA512 hashes a STRING column value as UTF-8, backslashes included', async () => {
+  // printf 'a\\b' | shasum -a 512
+  assert.equal(
+    await scalar("SELECT TO_HEX(SHA512(s)) AS x FROM (SELECT r'a\\b' AS s)"),
+    'd9d8591a9647dc86ec0b2157edd38bdedab7a3a20e986fb61944d41e926a51f87ae210149029e3866d03de08daa28366b5f3d6fb2e50f3d585a7e45fa2a3caa6',
+  );
 });
 
 test('FARM_FINGERPRINT is rejected (FarmHash-specific; DuckDB hash() differs)', async () => {

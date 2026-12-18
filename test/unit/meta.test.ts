@@ -252,7 +252,7 @@ test('upsertTable + getTable round-trip with schema and partitioning JSON', asyn
     assert.equal(created.etag.length, 16);
     const fetched = await getTable(db, 'p', 'd', 't');
     assert.deepEqual(fetched, created);
-    assert.deepEqual((fetched?.schema as { fields: unknown[] }).fields.length, 1);
+    assert.deepEqual((fetched?.schema as { fields: unknown[] } | undefined)?.fields.length, 1);
   } finally {
     await db.close();
   }

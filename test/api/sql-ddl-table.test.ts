@@ -97,6 +97,14 @@ test('CREATE TABLE AS SELECT registers the table in metadata', async () => {
   assert.deepEqual(rows(await query('SELECT id, name FROM `ds.t1`')), [['1', 'a']]);
 });
 
+test('CREATE TABLE AS SELECT NULL makes an INT64 column that takes later values', async () => {
+  assert.equal((await query('CREATE TABLE `ds.t_null` AS SELECT NULL AS x')).status, 200);
+  const t = await getTable('t_null');
+  assert.deepEqual(t.json.schema?.fields, [{ name: 'x', type: 'INTEGER' }]);
+  assert.equal((await query('INSERT INTO `ds.t_null` (x) VALUES (7)')).status, 200);
+  assert.deepEqual(rows(await query('SELECT x FROM `ds.t_null` WHERE x IS NOT NULL')), [['7']]);
+});
+
 test('OPTIONS() clause is stripped and the statement still runs', async () => {
   const r = await query('CREATE OR REPLACE TABLE `ds.t_opts` OPTIONS() AS SELECT 1 AS id');
   assert.equal(r.status, 200);

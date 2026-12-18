@@ -139,6 +139,15 @@ test('SAFE_DIVIDE returns NULL on divide-by-zero', async () => {
   assert.equal(await scalar('SELECT SAFE_DIVIDE(10.0, 0) AS x'), null);
   assert.equal(await scalar('SELECT SAFE_DIVIDE(10.0, 2.0) AS x'), '5.0');
 });
+test('MOD and DIV by zero are errors, as in BigQuery; SAFE.MOD is NULL', async () => {
+  for (const q of ['SELECT MOD(5, 0) AS x', 'SELECT DIV(5, 0) AS x']) {
+    const body = (await query(q)) as unknown as { error?: { code: number; message: string } };
+    assert.equal(body.error?.code, 400, q);
+    assert.match(body.error?.message ?? '', /Division by zero/, q);
+  }
+  assert.equal(await scalar('SELECT SAFE.MOD(5, 0) AS x'), null);
+  assert.equal(await scalar('SELECT MOD(5, 2) AS x'), '1');
+});
 test('IEEE_DIVIDE follows IEEE 754 (Inf and NaN, not error)', async () => {
   // DuckDB's `1.0 / 0.0` divides cleanly via IEEE_DIVIDE wrapping; the
   // result here is a clean infinity. Our wire encoder emits the literal

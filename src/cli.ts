@@ -31,10 +31,10 @@ Options:
   --project=<id>         Default project id (informational; routes accept any).
                          Repeatable: --project=foo --project=bar declares both.
   --port=<n>             REST API port (default: 9050; 0 = pick a free port).
-  --grpc-port=<n>        gRPC port (default: 9060). Returns UNIMPLEMENTED to all RPCs.
+  --grpc-port=<n>        gRPC port for the Storage Read and Write APIs (default: 9060).
   --database=<path>      DuckDB file path (default: ":memory:").
-  --log-level=<level>    debug | info | warn | error (default: info).
-  --log-format=<fmt>     json | text (default: text).
+  --log-level=<level>    Accepted for drop-in compatibility; no effect.
+  --log-format=<fmt>     Accepted for drop-in compatibility; no effect.
   --data-from-yaml=<f>   YAML seed file loaded once at startup (datasets +
                          tables + initial rows). See README for the shape.
   -v, --version          Print version and exit.

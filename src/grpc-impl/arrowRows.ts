@@ -21,7 +21,7 @@
  */
 
 import {
-  Field,
+  type Field,
   Message,
   RecordBatch,
   type Schema,
@@ -263,7 +263,6 @@ export function createArrowIpcEncoder(fields: readonly BqField[]): ArrowIpcEncod
       } else {
         data[i] = v;
         const byteIdx = i >> 3;
-        // biome-ignore lint/style/noNonNullAssertion: bitmap is sized for len
         nullBitmap[byteIdx] = (nullBitmap[byteIdx] ?? 0) | (1 << (i & 7));
       }
     }

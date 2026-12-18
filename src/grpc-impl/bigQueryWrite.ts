@@ -364,7 +364,7 @@ async function appendOneRequest(db: Db, ctx: AppendContext, req: AppendRowsInput
   if (ctx.kind === 'explicit' && ctx.runtime?.type !== 'COMMITTED') {
     // PENDING / BUFFERED: buffer the rows; visibility happens on
     // FlushRows (BL-124) or BatchCommitWriteStreams (BL-123).
-    ctx.runtime!.buffer.push(...decodedRows);
+    (ctx.runtime as WriteStreamRuntime).buffer.push(...decodedRows);
     return rows.length;
   }
 
@@ -425,10 +425,10 @@ function appendRowsHandler(
           // wrapper (unset → at-least-once, current behavior). For
           // explicit streams we enforce against the stream's running
           // offset.
+          // proto3 leaves a zero value off the wire, so a present wrapper
+          // with no value is an explicit offset of 0.
           const requestedOffset =
-            req.offset?.value === undefined || req.offset?.value === null
-              ? null
-              : Number(req.offset.value);
+            req.offset === undefined || req.offset === null ? null : Number(req.offset.value ?? 0);
           const isExplicit = ctx.kind === 'explicit';
           const startOffset = isExplicit
             ? (ctx.runtime as WriteStreamRuntime).offset
@@ -651,9 +651,11 @@ function flushRowsHandler(
         // buffered so far. `flushedOffset` is the count of rows already
         // visible, so the valid request range is
         // `[flushedOffset - 1, runtime.offset - 1]`.
-        const rawOffset = call.request.offset?.value;
+        const wrapped = call.request.offset;
         const requestedInclusive =
-          rawOffset === undefined || rawOffset === null ? runtime.offset - 1 : Number(rawOffset);
+          wrapped === undefined || wrapped === null
+            ? runtime.offset - 1
+            : Number(wrapped.value ?? 0);
         const targetCount = requestedInclusive + 1; // exclusive count of visible rows
 
         if (requestedInclusive >= runtime.offset) {

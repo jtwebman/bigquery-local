@@ -115,7 +115,7 @@ test('bqSchemaToArrowSchema: REQUIRED mode flips nullable to false', () => {
 test('bqSchemaToArrowSchema: REPEATED → List<inner>', () => {
   const f = schemaFor({ name: 'v', type: 'INT64', mode: 'REPEATED' });
   assert.ok(f?.type instanceof List);
-  const inner = (f?.type as List).children[0];
+  const inner = (f?.type as List | undefined)?.children[0];
   assert.ok(inner?.type instanceof Int64);
 });
 

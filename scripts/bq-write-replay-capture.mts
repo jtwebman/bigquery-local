@@ -146,7 +146,9 @@ function rowTypeFor(fields: readonly BqField[]): protobuf.Type {
     if (f.mode === 'REPEATED') entry.rule = 'repeated';
     protoFields[f.name] = entry;
   });
-  return protobuf.Root.fromJSON({ nested: { Row: { fields: protoFields } } }).lookupType('Row');
+  return protobuf.Root.fromJSON({
+    nested: { Row: { edition: 'proto2', fields: protoFields } },
+  }).lookupType('Row');
 }
 
 function buildDescriptor(fields: readonly BqField[]): Record<string, unknown> {
@@ -288,8 +290,7 @@ async function runOpAgainstBQ(
       return {
         op: 'appendRows',
         errorCode: null,
-        appendResultOffset:
-          (resp['appendResult'] as { offset?: { value?: string } })?.offset?.value ?? null,
+        appendResultOffset: offsetValue(resp),
         hasWriteStream:
           typeof resp['writeStream'] === 'string' && (resp['writeStream'] as string) !== '',
       };
@@ -370,3 +371,10 @@ async function main(): Promise<void> {
 }
 
 await main();
+
+// proto3 leaves a zero off the wire, so offset 0 arrives as an empty wrapper.
+// An absent wrapper is "no offset".
+function offsetValue(resp: Record<string, unknown>): string | null {
+  const offset = (resp['appendResult'] as { offset?: { value?: string } } | undefined)?.offset;
+  return offset === undefined ? null : (offset.value ?? '0');
+}

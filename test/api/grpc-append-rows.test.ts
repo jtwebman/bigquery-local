@@ -65,6 +65,7 @@ const writerDescriptor = {
 const clientRowType = protobuf.Root.fromJSON({
   nested: {
     Row: {
+      edition: 'proto2',
       fields: {
         id: { type: 'int64', id: 1 },
         name: { type: 'string', id: 2 },
@@ -169,8 +170,9 @@ test('AppendRows _default stream writes rows that show up in the table', async (
     writeStream?: string;
   };
   assert.equal(result.writeStream, DEFAULT_STREAM);
-  // First append on an empty table starts at offset 0.
-  assert.equal(result.appendResult?.offset?.value, '0');
+  // First append on an empty table starts at offset 0. proto3 leaves the
+  // zero off the wire, so it arrives as a present, empty wrapper.
+  assert.deepEqual(result.appendResult?.offset, {});
 
   const rows = await db.query<Record<string, unknown>>(
     `SELECT id, name, active FROM ${qualifiedTableName(PROJECT, DATASET, TABLE)} ORDER BY id`,
@@ -195,7 +197,7 @@ test('AppendRows keeps all six fraction digits of an int64 micros TIMESTAMP', as
     schema: { fields: tsFields },
   });
   const tsRowType = protobuf.Root.fromJSON({
-    nested: { Row: { fields: { ts: { type: 'int64', id: 1 } } } },
+    nested: { Row: { edition: 'proto2', fields: { ts: { type: 'int64', id: 1 } } } },
   }).lookupType('Row');
   const { error } = await callAppendRows([
     {
@@ -237,6 +239,7 @@ test('AppendRows decodes int64 DATETIME and TIME in the packed civil-time layout
   const civilRowType = protobuf.Root.fromJSON({
     nested: {
       Row: {
+        edition: 'proto2',
         fields: {
           k: { type: 'string', id: 1 },
           dt: { type: 'int64', id: 2 },

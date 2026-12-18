@@ -11,6 +11,8 @@
  * lookups) reuse a single underlying `DuckDBPreparedStatement`.
  */
 
+import { createHash } from 'node:crypto';
+
 import {
   BIGINT,
   BLOB,
@@ -18,11 +20,13 @@ import {
   DATE,
   DECIMAL,
   DOUBLE,
+  DuckDBBlobValue,
   DuckDBInstance,
   DuckDBListType,
   DuckDBScalarFunction,
   DuckDBTimestampTZValue,
   DuckDBTimestampValue,
+  DuckDBTypeId,
   FLOAT,
   INTEGER,
   JSDuckDBValueConverter,
@@ -106,11 +110,6 @@ const toJs: DuckDBValueConverter<JS> = (value, type, converter) =>
 function rowObjects(reader: DuckDBResultReader): readonly Record<string, unknown>[] {
   return reader.convertRowObjects(toJs) as readonly Record<string, unknown>[];
 }
-
-// DuckDB type id for the spatial extension's GEOMETRY type (backs GEOGRAPHY).
-// It isn't in the node-api's known type enum, so asType()/getRowObjectsJS()
-// throw "Unexpected type id: 40" on it; only the raw columnTypeId() is safe.
-const DUCKDB_GEOMETRY_TYPE_ID = 40;
 
 // Parse a DuckDB type string (e.g. "BIGINT", "VARCHAR", "DECIMAL(38, 9)",
 // "BIGINT[]", "TIMESTAMP WITH TIME ZONE") into a runtime type object suitable
@@ -202,6 +201,10 @@ export async function createDb(config: DbConfig = {}): Promise<Db> {
   // BQ treats NULL as the smallest value: NULLs first in ASC, last in
   // DESC. DuckDB defaults to NULLs-last for both.
   await connection.run("SET default_null_order = 'nulls_first_on_asc_last_on_desc'");
+  // BQ types a bare NULL as INT64. DuckDB 2 gives it its own NULL type, which
+  // has no BQ mapping and makes `CREATE TABLE AS SELECT NULL` columns reject
+  // every later non-NULL value. This restores the 1.x INTEGER default.
+  await connection.run('SET legacy_disable_null_type = true');
   // Spatial extension backs the GEOGRAPHY type and every ST_* function.
   await loadExtension(connection, 'spatial', 'INSTALL spatial');
   // BigQuery's ST_DISTANCE is geodesic in meters using (lng, lat); DuckDB's
@@ -225,9 +228,40 @@ export async function createDb(config: DbConfig = {}): Promise<Db> {
     CREATE OR REPLACE MACRO bq_st_dwithin(g1, g2, m) AS
       bq_st_distance(g1, g2) <= m
   `);
-  // SHA512 via the community crypto extension's crypto_hash('sha2-512', x):
-  // native, returns BYTES like BQ.
-  await loadExtension(connection, 'crypto', 'INSTALL crypto FROM community');
+  // DuckDB has no SHA-512. The community crypto extension that supplied it is
+  // not distributed for DuckDB 2.x, so hash in Node. One overload per input
+  // type: BQ SHA512 takes STRING (hashed as UTF-8) or BYTES. Views and SQL
+  // functions saved by 0.x call the extension's crypto_hash('sha2-512', x),
+  // so that name is kept for files written before 1.0.
+  for (const argType of [VARCHAR, BLOB]) {
+    for (const parameterTypes of [[argType], [VARCHAR, argType]]) {
+      const legacy = parameterTypes.length === 2;
+      const sha512 = DuckDBScalarFunction.create({
+        name: legacy ? 'crypto_hash' : 'bq_sha512',
+        returnType: BLOB,
+        parameterTypes,
+        mainFunction: (_info, chunk, output) => {
+          const input = chunk.getColumnVector(parameterTypes.length - 1);
+          const algorithm = legacy ? chunk.getColumnVector(0) : undefined;
+          for (let row = 0; row < chunk.rowCount; row++) {
+            if (algorithm !== undefined && algorithm.getItem(row) !== 'sha2-512') {
+              throw new Error('crypto_hash only supports sha2-512 in bigquery-local.');
+            }
+            const value = input.getItem(row);
+            if (value === null) {
+              output.setItem(row, null);
+              continue;
+            }
+            const bytes = value instanceof DuckDBBlobValue ? value.bytes : String(value);
+            output.setItem(row, new DuckDBBlobValue(createHash('sha512').update(bytes).digest()));
+          }
+          output.flush();
+        },
+      });
+      connection.registerScalarFunction(sha512);
+      sha512.destroySync();
+    }
+  }
   // BIGNUMERIC alias: real BQ BIGNUMERIC is DECIMAL(76, 38); DuckDB caps DECIMAL
   // precision at 38, so we back it with DECIMAL(38, 9) — same as NUMERIC. The
   // type name is registered so `CAST(... AS BIGNUMERIC)` works in user SQL;
@@ -296,20 +330,13 @@ export async function createDb(config: DbConfig = {}): Promise<Db> {
           ? await connection.runAndReadAll(sql)
           : await connection.runAndReadAll(sql, values);
       const columnNames = reader.columnNames();
-      // The spatial extension's GEOMETRY type (which backs GEOGRAPHY) reports
-      // DuckDB type id 40 — a type the node-api doesn't recognize, so both
-      // columnTypes() and getRowObjectsJS() throw "Unexpected type id: 40" the
-      // moment a result column is GEOMETRY. The raw columnTypeId() never throws,
-      // so detect geometry columns by id and re-run with each wrapped in
-      // ST_AsText — they read back as BQ WKT text, the same conversion
-      // bqSelectExpression applies on the table-read path. The column type is
-      // still reported as GEOMETRY so the result schema maps to GEOGRAPHY (not
-      // STRING). A geometry output column implies a SELECT, so the re-run is safe.
-      // Coerce to number: columnTypeId() is typed as the DuckDBTypeId enum,
-      // which doesn't include 40 (the node-api doesn't model GEOMETRY).
-      const geoFlags = columnNames.map(
-        (_, i) => (reader.columnTypeId(i) as number) === DUCKDB_GEOMETRY_TYPE_ID,
-      );
+      // GEOMETRY (which backs GEOGRAPHY) reads back as WKB bytes, but BQ
+      // returns WKT text. Re-run with each geometry column wrapped in
+      // ST_AsText, the same conversion bqSelectExpression applies on the
+      // table-read path. The column type is still reported as GEOMETRY so the
+      // result schema maps to GEOGRAPHY (not STRING). A geometry output column
+      // implies a SELECT, so the re-run is safe.
+      const geoFlags = columnNames.map((_, i) => reader.columnTypeId(i) === DuckDBTypeId.GEOMETRY);
       if (geoFlags.some(Boolean)) {
         const q = (name: string): string => `"${name.replace(/"/g, '""')}"`;
         const projection = columnNames
@@ -381,10 +408,9 @@ export async function createDb(config: DbConfig = {}): Promise<Db> {
         output.flush();
       });
       connection.registerScalarFunction(f);
-      // DuckDB keeps its own copy. Until this handle is destroyed too, closing
-      // the database does not release the JS callback, and the callback holds
-      // Node's event loop open so the process never exits. Upstream unrefs it
-      // from @duckdb/node-api 1.5.5-r.4 (duckdb/duckdb-node-neo@35f517b).
+      // DuckDB keeps its own copy, so free this handle now rather than at GC.
+      // Exit no longer depends on it: the callback stopped holding Node's event
+      // loop open in @duckdb/node-api 1.5.5-r.4 (duckdb/duckdb-node-neo@35f517b).
       f.destroySync();
     },
     onClose(hook) {
