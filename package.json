@@ -95,8 +95,12 @@
     "@google-cloud/bigquery": "9.7.2",
     "@google-cloud/bigquery-storage": "6.4.1",
     "@types/node": "26.6.12",
+    "bigquery-local-0.7.3": "npm:bigquery-local@0.7.3",
     "google-auth-library": "11.4.1",
     "google-cloud-bigquery-9.5.0": "npm:@google-cloud/bigquery@9.5.0",
     "typescript": "7.1.2"
+  },
+  "overrides": {
+    "isolated-vm": "7.0.3"
   }
 }

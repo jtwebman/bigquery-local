@@ -191,9 +191,19 @@ async function loadExtension(
   throw lastErr;
 }
 
+/**
+ * The DuckDB storage format of every file this release creates: the oldest
+ * one, which 0.7.x (DuckDB 1.5) also writes, so files move between releases
+ * in both directions. A file keeps the format it was created in. Raising this
+ * locks older releases out of new files; the release notes must say so.
+ */
+const STORAGE_VERSION = 'v1.0.0';
+
 export async function createDb(config: DbConfig = {}): Promise<Db> {
   const path = config.path ?? ':memory:';
-  const instance = await DuckDBInstance.create(path);
+  const instance = await DuckDBInstance.create(path, {
+    storage_compatibility_version: STORAGE_VERSION,
+  });
   const connection = await instance.connect();
   // Anchor DuckDB's session timezone to UTC so unzone'd TIMESTAMP literals
   // (which BQ treats as UTC) don't drift through the host's local zone.
