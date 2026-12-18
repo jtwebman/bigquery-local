@@ -419,9 +419,7 @@ export function duckValueToBq(value: unknown, field: BqField): unknown {
       return value ? 'true' : 'false';
     case 'NUMERIC':
     case 'BIGNUMERIC':
-      // SELECT casts NUMERIC/BIGNUMERIC → VARCHAR for full precision; trailing
-      // `.0` keeps integer results decimal (matches BQ).
-      return trimDecimal(typeof value === 'string' ? value : String(value));
+      return numericText(String(value));
     case 'TIMESTAMP':
       // BQ default (useInt64Timestamp, on by default in @google-cloud/bigquery)
       // is epoch-micros as a decimal Int64Value string — lossless at DuckDB's 1µs.
@@ -850,6 +848,12 @@ function intervalToWire(value: unknown): string {
   }
   // Defensive fallback if upstream already serialized to a string.
   return String(value);
+}
+
+/** BigQuery's NUMERIC text: the shortest exact form, so 1.5 and -3, not
+ *  DuckDB's 1.500000000 and -3.000000000. */
+export function numericText(s: string): string {
+  return s.includes('.') ? s.replace(/\.?0+$/, '') : s;
 }
 
 function trimDecimal(s: string): string {

@@ -40,7 +40,6 @@ export interface TranslateOptions {
 // in `handleIdentifier`.
 const FUNCTION_RENAMES: ReadonlyMap<string, string> = new Map([
   ['JSON_VALUE', 'json_extract_string'],
-  ['SAFE_CAST', 'try_cast'],
   ['REGEXP_CONTAINS', 'regexp_matches'],
   ['FORMAT', 'printf'],
   ['NORMALIZE', 'nfc_normalize'],

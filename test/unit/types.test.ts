@@ -519,12 +519,12 @@ test('duckTypeToBq throws on STRUCT(…  with no closing paren', () => {
   assert.throws(() => duckTypeToBq('STRUCT(foo BIGINT', 'x'), /Malformed STRUCT type/);
 });
 
-test('duckValueToBq: NUMERIC integer-valued number gets a trailing .0', () => {
-  // Exercises `trimDecimal` integer branch (the `.0` append). DuckDB returns
-  // small DECIMALs as a JS number; trimDecimal makes sure integer-valued
-  // NUMERIC still serializes as a decimal string ("1.0", not "1").
+test('duckValueToBq: NUMERIC prints the shortest exact decimal', () => {
   const field: BqField = { name: 'amount', type: 'NUMERIC' };
-  assert.equal(duckValueToBq(1, field), '1.0');
+  assert.equal(duckValueToBq('1.500000000', field), '1.5');
+  assert.equal(duckValueToBq('-3.000000000', field), '-3');
+  assert.equal(duckValueToBq('0.000000000', field), '0');
+  assert.equal(duckValueToBq('100', field), '100');
 });
 
 test('bqValueToDuck: STRUCT containing a REPEATED sub-field rejects non-array sub-value', () => {
@@ -573,12 +573,10 @@ test('duckValueToBq: RANGE rejects non-object value', () => {
   );
 });
 
-test('duckValueToBq: BIGNUMERIC integer-valued strings get .0 suffix', () => {
-  // Now backed by DECIMAL(38, 9); same trimDecimal behavior as NUMERIC so
-  // integer-valued results stay decimal-shaped on the BQ wire.
+test('duckValueToBq: BIGNUMERIC prints the shortest exact decimal', () => {
   const field: BqField = { name: 'n', type: 'BIGNUMERIC' };
-  assert.equal(duckValueToBq('12345678901234567890', field), '12345678901234567890.0');
-  assert.equal(duckValueToBq('123.45', field), '123.45');
+  assert.equal(duckValueToBq('12345678901234567890.000000000', field), '12345678901234567890');
+  assert.equal(duckValueToBq('123.450000000', field), '123.45');
 });
 
 test('duckValueToBq: STRUCT wraps as {"f": [{"v": ...}, ...]} recursively', () => {

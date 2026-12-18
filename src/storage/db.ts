@@ -21,6 +21,7 @@ import {
   DECIMAL,
   DOUBLE,
   DuckDBBlobValue,
+  DuckDBDecimalValue,
   DuckDBInstance,
   DuckDBListType,
   DuckDBScalarFunction,
@@ -102,10 +103,13 @@ export interface PreparedStatement {
 
 // TIMESTAMP and TIMESTAMPTZ read back as bigint epoch microseconds. The stock
 // JS converter returns a Date, which drops everything below a millisecond.
+// A DECIMAL reads back as its exact text, never through a double.
 const toJs: DuckDBValueConverter<JS> = (value, type, converter) =>
   value instanceof DuckDBTimestampValue || value instanceof DuckDBTimestampTZValue
     ? value.micros
-    : JSDuckDBValueConverter(value, type, converter);
+    : value instanceof DuckDBDecimalValue
+      ? value.toString()
+      : JSDuckDBValueConverter(value, type, converter);
 
 function rowObjects(reader: DuckDBResultReader): readonly Record<string, unknown>[] {
   return reader.convertRowObjects(toJs) as readonly Record<string, unknown>[];
@@ -253,10 +257,28 @@ export async function createDb(config: DbConfig = {}): Promise<Db> {
       CASE WHEN s < 0 THEN '-' ELSE '+' END, abs(s) // 3600, sep, abs(s) % 3600 // 60)`,
     `bq_utc_offset(ts, z, sep) AS bq_offset_text(
       CAST(epoch(bq_in_zone(ts, z)) - epoch(CAST(ts AS TIMESTAMPTZ)) AS BIGINT), sep)`,
+    // %Z: UTC, UTC-8, UTC+0530.
+    `bq_zone_name(ts, z) AS (WITH o AS (SELECT CAST(epoch(bq_in_zone(ts, z))
+      - epoch(CAST(ts AS TIMESTAMPTZ)) AS BIGINT) AS s)
+      SELECT CASE WHEN s = 0 THEN 'UTC'
+        WHEN s % 3600 = 0 THEN printf('UTC%+d', s // 3600)
+        ELSE 'UTC' || bq_offset_text(s, '') END FROM o)`,
     `bq_zone_marks(text, ts, z) AS replace(replace(replace(text,
-      chr(1), bq_utc_offset(ts, z, ':')), chr(2), bq_utc_offset(ts, z, '')), chr(3), z)`,
+      chr(1), bq_utc_offset(ts, z, ':')), chr(2), bq_utc_offset(ts, z, '')), chr(3),
+      bq_zone_name(ts, z))`,
   ]) {
     await connection.run(`CREATE OR REPLACE MACRO ${macro}`);
+  }
+  // CAST(x AS STRING) of a NUMERIC prints the shortest exact form, as
+  // numericText does for a NUMERIC cell.
+  for (const [name, cast] of [
+    ['bq_cast_string', 'CAST'],
+    ['bq_safe_cast_string', 'TRY_CAST'],
+  ]) {
+    await connection.run(`CREATE OR REPLACE MACRO ${name}(x) AS
+      CASE WHEN typeof(x) LIKE 'DECIMAL%' AND contains(CAST(x AS VARCHAR), '.')
+        THEN rtrim(rtrim(CAST(x AS VARCHAR), '0'), '.')
+        ELSE ${cast}(x AS VARCHAR) END`);
   }
   // DuckDB has no SHA-512. The community crypto extension that supplied it is
   // not distributed for DuckDB 2.x, so hash in Node. One overload per input

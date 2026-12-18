@@ -85,6 +85,66 @@ test('FORMAT_TIMESTAMP %z and %Ez print the offset of the zone', async () => {
   assert.equal(await scalar(`SELECT FORMAT_TIMESTAMP('%z', ${TS}) AS x`), '+0000');
 });
 
+// Values from real BigQuery.
+test('FORMAT_TIMESTAMP %Z prints the UTC offset, not the zone name', async () => {
+  const jan = "TIMESTAMP '2026-01-15 12:00:00+00'";
+  const jul = "TIMESTAMP '2026-07-15 12:00:00+00'";
+  assert.equal(await scalar(`SELECT FORMAT_TIMESTAMP('%Z', ${jan}, ${LA}) AS x`), 'UTC-8');
+  assert.equal(await scalar(`SELECT FORMAT_TIMESTAMP('%Z', ${jul}, ${LA}) AS x`), 'UTC-7');
+  assert.equal(await scalar(`SELECT FORMAT_TIMESTAMP('%Z', ${jan}, '+05:30') AS x`), 'UTC+0530');
+  assert.equal(await scalar(`SELECT FORMAT_TIMESTAMP('%Z', ${jan}) AS x`), 'UTC');
+  assert.equal(
+    await scalar(`SELECT FORMAT_TIMESTAMP('%H %Z %%Z', ${jan}, '-09:30') AS x`),
+    '02 UTC-0930 %Z',
+  );
+  assert.equal(
+    await scalar(
+      `SELECT FORMAT_TIMESTAMP('%Z', ${jan}, z) AS x FROM (SELECT 'Asia/Tokyo' AS z) AS t`,
+    ),
+    'UTC+9',
+  );
+});
+
+test('FORMAT_DATETIME and FORMAT_DATE print a zone element as written', async () => {
+  assert.equal(
+    await scalar("SELECT FORMAT_DATETIME('%H %Z %z %Ez', DATETIME '2026-01-15 12:00:00') AS x"),
+    '12 %Z %z %Ez',
+  );
+  assert.equal(await scalar("SELECT FORMAT_DATE('%Y %Z', DATE '2026-01-15') AS x"), '2026 %Z');
+});
+
+test('PARSE_TIMESTAMP %Z reads the offset forms FORMAT_TIMESTAMP prints', async () => {
+  const parse = (zone: string, arg = ''): Promise<unknown> =>
+    utc(`PARSE_TIMESTAMP('%Y-%m-%d %H:%M %Z', '2026-01-15 04:00 ${zone}'${arg})`);
+  assert.equal(await parse('UTC+0530'), '2026-01-14 22:30:00');
+  assert.equal(await parse('+05:30'), '2026-01-14 22:30:00');
+  assert.equal(await parse('UTC-8'), '2026-01-15 12:00:00');
+  assert.equal(await parse('UTC-0930'), '2026-01-15 13:30:00');
+  assert.equal(await parse('UTC', `, ${LA}`), '2026-01-15 04:00:00');
+  assert.equal(await parse('America/Los_Angeles', ", 'Asia/Tokyo'"), '2026-01-15 12:00:00');
+});
+
+test('PARSE_DATETIME and PARSE_DATE reject a zone element', async () => {
+  for (const [q, message] of [
+    [
+      "SELECT PARSE_DATETIME('%Y-%m-%d %H:%M %Z', '2026-01-15 04:00 UTC')",
+      'Invalid format: %Z is not allowed for the DATETIME type.',
+    ],
+    [
+      "SELECT PARSE_DATE('%Y-%m-%d %Ez', '2026-01-15 +00:00')",
+      'Invalid format: %Ez is not allowed for the DATE type.',
+    ],
+  ] as const) {
+    const { status, body } = await run(q);
+    assert.equal(status, 400, q);
+    assert.equal((body as { error: { message: string } }).error.message, message);
+  }
+  assert.equal(
+    await scalar("SELECT PARSE_DATE('%Y-%m-%d %%Z', '2026-01-15 %Z') AS x"),
+    '2026-01-15',
+  );
+});
+
 test('FORMAT_TIMESTAMP reads the zone from a column', async () => {
   assert.equal(
     await scalar(

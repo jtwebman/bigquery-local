@@ -7,6 +7,7 @@ import { after, before, test } from 'node:test';
 
 import { createDatasetRoutes } from '../../src/routes/datasets.ts';
 import { createQueriesRoutes } from '../../src/routes/queries.ts';
+import { createTabledataRoutes } from '../../src/routes/tabledata.ts';
 import { createTableRoutes } from '../../src/routes/tables.ts';
 import { createDb } from '../../src/storage/db.ts';
 import type { Db } from '../../src/storage/db.ts';
@@ -23,7 +24,12 @@ before(async () => {
   db = await createDb();
   await ensureMetaSchema(db);
   server = createServer({
-    routes: [...createDatasetRoutes(db), ...createTableRoutes(db), ...createQueriesRoutes(db)],
+    routes: [
+      ...createDatasetRoutes(db),
+      ...createTableRoutes(db),
+      ...createTabledataRoutes(db),
+      ...createQueriesRoutes(db),
+    ],
   });
   await server.listen(0);
 });
@@ -164,8 +170,8 @@ test('IEEE_DIVIDE follows IEEE 754 (Inf and NaN, not error)', async () => {
 // outside it reject at insert time.
 test('BIGNUMERIC literal arithmetic works', async () => {
   assert.equal(await scalar("SELECT BIGNUMERIC '1.5' + BIGNUMERIC '2.25' AS x"), '3.75');
-  assert.equal(await scalar("SELECT BIGNUMERIC '10' - BIGNUMERIC '3' AS x"), '7.0');
-  assert.equal(await scalar("SELECT BIGNUMERIC '6.25' * BIGNUMERIC '4' AS x"), '25.0');
+  assert.equal(await scalar("SELECT BIGNUMERIC '10' - BIGNUMERIC '3' AS x"), '7');
+  assert.equal(await scalar("SELECT BIGNUMERIC '6.25' * BIGNUMERIC '4' AS x"), '25');
 });
 test('BIGNUMERIC aggregations (SUM/AVG/MIN/MAX) work', async () => {
   // DuckDB returns AVG over DECIMAL as DOUBLE, which wires as FLOAT64 — matches
@@ -183,10 +189,10 @@ test('BIGNUMERIC aggregations (SUM/AVG/MIN/MAX) work', async () => {
     )`;
   const body = await query(sql);
   const row = body.rows[0]?.f.map((c) => unwrapV(c.v));
-  assert.equal(row?.[0], '7.0');
+  assert.equal(row?.[0], '7');
   assert.match(String(row?.[1]), /^2\.333333333/);
   assert.equal(row?.[2], '1.5');
-  assert.equal(row?.[3], '3.0');
+  assert.equal(row?.[3], '3');
 });
 test('BIGNUMERIC casts to/from NUMERIC and FLOAT64', async () => {
   assert.equal(await scalar("SELECT CAST(BIGNUMERIC '1.5' AS NUMERIC) AS x"), '1.5');
@@ -198,4 +204,62 @@ test('BIGNUMERIC comparisons order correctly', async () => {
   assert.equal(await scalar("SELECT BIGNUMERIC '1.5' < BIGNUMERIC '2.0' AS x"), 'true');
   assert.equal(await scalar("SELECT BIGNUMERIC '1.5' = BIGNUMERIC '1.5' AS x"), 'true');
   assert.equal(await scalar("SELECT BIGNUMERIC '2.0' > BIGNUMERIC '1.5' AS x"), 'true');
+});
+
+// Real BigQuery prints NUMERIC and BIGNUMERIC in the shortest exact form: no
+// padded scale, no trailing zeros, no `.0` on a whole number.
+test('CAST of a NUMERIC or BIGNUMERIC to STRING drops the padded scale', async () => {
+  const row = (
+    await query(`SELECT
+      CAST(CAST(1.5 AS NUMERIC) AS STRING),
+      CAST(CAST(-3 AS NUMERIC) AS STRING),
+      SAFE_CAST(NUMERIC '0' AS STRING),
+      CAST(CAST(1.5 AS BIGNUMERIC) AS STRING),
+      CAST(BIGNUMERIC '100' AS STRING),
+      CAST(x AS STRING)
+    FROM UNNEST([NUMERIC '2.50']) AS x`)
+  ).rows[0]?.f.map((c) => c.v);
+  assert.deepEqual(row, ['1.5', '-3', '0', '1.5', '100', '2.5']);
+});
+
+test('NUMERIC and BIGNUMERIC cells keep every digit and drop trailing zeros', async () => {
+  const row = (
+    await query(`SELECT
+      CAST(-3 AS NUMERIC),
+      NUMERIC '12345678901234567890.123456789',
+      BIGNUMERIC '99999999999999999999999999999.999999999',
+      NUMERIC '-0.000000001',
+      [NUMERIC '1.5', 3],
+      STRUCT(BIGNUMERIC '3' AS n)`)
+  ).rows[0]?.f.map((c) => unwrapV(c.v));
+  assert.deepEqual(row, [
+    '-3',
+    '12345678901234567890.123456789',
+    '99999999999999999999999999999.999999999',
+    '-0.000000001',
+    ['1.5', '3'],
+    ['3'],
+  ]);
+});
+
+test('tabledata.list prints NUMERIC and BIGNUMERIC the same way', async () => {
+  await fetch(`${server.url}/projects/${PROJECT}/datasets`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ datasetReference: { datasetId: 'num' } }),
+  });
+  await query(`CREATE TABLE num.amounts AS
+    SELECT 1 AS id, CAST(-3 AS NUMERIC) AS n, BIGNUMERIC '1.50' AS b UNION ALL
+    SELECT 2, NUMERIC '12345678901234567890.123456789', BIGNUMERIC '0'`);
+  const res = await fetch(`${server.url}/projects/${PROJECT}/datasets/num/tables/amounts/data`);
+  const body = (await res.json()) as { rows: Array<{ f: Array<{ v: unknown }> }> };
+  const rows = body.rows.map((r) => r.f.map((c) => c.v)).sort();
+  assert.deepEqual(rows, [
+    ['1', '-3', '1.5'],
+    ['2', '12345678901234567890.123456789', '0'],
+  ]);
+});
+
+test('a NUMERIC script variable keeps its type', async () => {
+  assert.equal(await scalar("DECLARE n NUMERIC DEFAULT NUMERIC '2.5'; SELECT n * 2 AS x"), '5');
 });

@@ -1,3 +1,4 @@
+import { type Token, sliceTokens } from '../tokenize.ts';
 import type { CallHandler, RewriteCtx } from './context.ts';
 import {
   extractStringLiteral,
@@ -50,7 +51,37 @@ function genUuid(c: RewriteCtx): number {
   return close + 1;
 }
 
+// CAST(x AS STRING) goes through a macro that prints a NUMERIC as BigQuery
+// does. A cast to any other type passes through.
+function castToString(passThrough: string, macro: string): CallHandler {
+  return (c: RewriteCtx): number => {
+    const { tokens, i, parenIdx, endIdx, out, tr } = c;
+    const close = findMatchingClose(tokens, parenIdx, endIdx);
+    let depth = 0;
+    let asIdx: number | null = null;
+    for (let j = parenIdx + 1; j < close; j += 1) {
+      const t = tokens[j] as Token;
+      if (t.kind === 'punctuation' && '([{'.includes(t.value)) depth += 1;
+      else if (t.kind === 'punctuation' && ')]}'.includes(t.value)) depth -= 1;
+      else if (depth === 0 && t.kind === 'identifier' && t.value.toUpperCase() === 'AS') asIdx = j;
+    }
+    if (
+      asIdx === null ||
+      sliceTokens(tokens, asIdx + 1, close)
+        .trim()
+        .toUpperCase() !== 'STRING'
+    ) {
+      out.push(passThrough);
+      return i + 1;
+    }
+    out.push(`${macro}(${tr(parenIdx + 1, asIdx).trim()})`);
+    return close + 1;
+  };
+}
+
 export const stringHandlers: ReadonlyArray<[string, CallHandler]> = [
+  ['CAST', castToString('CAST', 'bq_cast_string')],
+  ['SAFE_CAST', castToString('try_cast', 'bq_safe_cast_string')],
   // BQ NORMALIZE_AND_CASEFOLD = lower(nfc_normalize(...)).
   ['NORMALIZE_AND_CASEFOLD', (c) => wrapCall(c, 'lower(nfc_normalize')],
   ['REGEXP_REPLACE', rewriteRegexpReplace],

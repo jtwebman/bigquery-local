@@ -799,6 +799,9 @@ function placeholderCast(t: BqType): string {
       return '::DATE';
     case 'TIME':
       return '::TIME';
+    case 'NUMERIC':
+    case 'BIGNUMERIC':
+      return '::DECIMAL(38, 9)';
     default:
       return '';
   }
