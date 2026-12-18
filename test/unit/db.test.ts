@@ -1,8 +1,10 @@
 import { strict as assert } from 'node:assert';
+import { execFile } from 'node:child_process';
 import { rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
+import { promisify } from 'node:util';
 
 import { createDb } from '../../src/storage/db.ts';
 
@@ -316,4 +318,27 @@ test('onClose hooks run in reverse order; a thrown hook does not strand close()'
   // Last-registered runs first; the failing hook is swallowed; the
   // first-registered still runs.
   assert.deepEqual(order, [3, 1]);
+});
+
+test('a process that registered a scalar function exits once the database closes', async () => {
+  const dbModule = new URL('../../src/storage/db.ts', import.meta.url).href;
+  // The child stays silent: writing to its stdout pipe was enough to let the
+  // leaked handle be collected and hide the hang.
+  const script = `
+    import { createDb } from ${JSON.stringify(dbModule)};
+    const db = await createDb();
+    db.registerScalarFunction({
+      name: 'one',
+      argTypes: [],
+      returnType: 'BIGINT',
+      callback: () => 1n,
+    });
+    const rows = await db.query('SELECT one() AS x');
+    await db.close();
+    if (rows[0].x !== 1n) process.exitCode = 1;
+  `;
+  // Rejects if the child exits non-zero or is killed at the timeout.
+  await promisify(execFile)(process.execPath, ['--input-type=module', '-e', script], {
+    timeout: 30_000,
+  });
 });

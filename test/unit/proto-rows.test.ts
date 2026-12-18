@@ -135,11 +135,11 @@ test('convertField DATE — proto int days → YYYY-MM-DD', () => {
   assert.equal(convertField(0, { name: 'd', type: 'DATE' }), '1970-01-01');
 });
 
-test('convertField TIME — proto int micros → HH:MM:SS[.SSSSSS]', () => {
-  // 07:30:00 = 27_000_000_000 µs.
-  assert.equal(convertField('27000000000', { name: 't', type: 'TIME' }), '07:30:00');
-  // 12:00:00.123456.
-  assert.equal(convertField('43200123456', { name: 't', type: 'TIME' }), '12:00:00.123456');
+test('convertField TIME — packed civil-time int64 or a TIME literal', () => {
+  // CivilTimeEncoder.encodePacked64TimeMicros(07:30:00) and (12:00:00.123456).
+  assert.equal(convertField('32078036992', { name: 't', type: 'TIME' }), '07:30:00.000000');
+  assert.equal(convertField('51539731008', { name: 't', type: 'TIME' }), '12:00:00.123456');
+  assert.equal(convertField('12:34:56', { name: 't', type: 'TIME' }), '12:34:56');
 });
 
 test('convertField TIMESTAMP — proto int µs becomes timestamp text with all six digits', () => {
@@ -157,11 +157,28 @@ test('convertField TIMESTAMP — proto int µs becomes timestamp text with all s
   );
 });
 
-test('convertField DATETIME — proto value passes through as a string', () => {
+test('convertField DATETIME — packed civil-time int64 or a DATETIME literal', () => {
+  // CivilTimeEncoder.encodePacked64DatetimeMicros(2026-01-02T03:04:05.123456).
   assert.equal(
-    convertField('1704164645000000', { name: 'dt', type: 'DATETIME' }),
-    '1704164645000000',
+    convertField('142571761787068992', { name: 'dt', type: 'DATETIME' }),
+    '2026-01-02 03:04:05.123456',
   );
+  assert.equal(
+    convertField('2026-01-02T03:04:05', { name: 'dt', type: 'DATETIME' }),
+    '2026-01-02T03:04:05',
+  );
+});
+
+test('convertField rejects a packed civil-time value outside its fields', () => {
+  // Microsecond field of 1_000_000, hour 24, and a packed DATETIME sent as TIME.
+  for (const [value, type] of [
+    ['1000000', 'TIME'],
+    [String(24n << 32n), 'TIME'],
+    ['142571761787068992', 'TIME'],
+    [String(1n << 60n), 'DATETIME'],
+  ] as const) {
+    assert.throws(() => convertField(value, { name: 'x', type }), /Invalid packed/);
+  }
 });
 
 test('convertField NUMERIC / BIGNUMERIC — proto string stays string', () => {

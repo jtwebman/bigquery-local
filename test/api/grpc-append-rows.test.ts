@@ -219,6 +219,70 @@ test('AppendRows keeps all six fraction digits of an int64 micros TIMESTAMP', as
   assert.deepEqual(rows, [{ us: 1767323045123456n }]);
 });
 
+test('AppendRows decodes int64 DATETIME and TIME in the packed civil-time layout', async () => {
+  const table = 'append_civil';
+  const civilFields: BqField[] = [
+    { name: 'k', type: 'STRING' },
+    { name: 'dt', type: 'DATETIME' },
+    { name: 'tm', type: 'TIME' },
+  ];
+  await db.exec(buildCreateTableSql(PROJECT, DATASET, table, civilFields));
+  await upsertTable(db, {
+    project: PROJECT,
+    datasetId: DATASET,
+    tableId: table,
+    type: 'TABLE',
+    schema: { fields: civilFields },
+  });
+  const civilRowType = protobuf.Root.fromJSON({
+    nested: {
+      Row: {
+        fields: {
+          k: { type: 'string', id: 1 },
+          dt: { type: 'int64', id: 2 },
+          tm: { type: 'int64', id: 3 },
+        },
+      },
+    },
+  }).lookupType('Row');
+  // CivilTimeEncoder.encodePacked64DatetimeMicros / encodePacked64TimeMicros
+  // of 2026-01-02 03:04:05.123456 and 23:59:59.999999.
+  const rowsToSend = [
+    { k: 'a', dt: '142571761787068992', tm: '102806536767' },
+    { k: 'b', dt: '74904229642240', tm: '0' },
+  ];
+  const { error } = await callAppendRows([
+    {
+      writeStream: `projects/${PROJECT}/datasets/${DATASET}/tables/${table}/streams/_default`,
+      protoRows: {
+        writerSchema: {
+          protoDescriptor: {
+            name: 'Row',
+            field: [
+              { name: 'k', number: 1, type: 9, label: 1 },
+              { name: 'dt', number: 2, type: 3, label: 1 },
+              { name: 'tm', number: 3, type: 3, label: 1 },
+            ],
+          },
+        },
+        rows: {
+          serializedRows: rowsToSend.map((r) =>
+            civilRowType.encode(civilRowType.fromObject(r)).finish(),
+          ),
+        },
+      },
+    },
+  ]);
+  assert.equal(error, null);
+  const rows = await db.query<Record<string, unknown>>(
+    `SELECT k, CAST(dt AS VARCHAR) AS dt, CAST(tm AS VARCHAR) AS tm FROM ${qualifiedTableName(PROJECT, DATASET, table)} ORDER BY k`,
+  );
+  assert.deepEqual(rows, [
+    { k: 'a', dt: '2026-01-02 03:04:05.123456', tm: '23:59:59.999999' },
+    { k: 'b', dt: '0001-01-01 00:00:00', tm: '00:00:00' },
+  ]);
+});
+
 test('Subsequent AppendRows requests reuse the writer schema from the first', async () => {
   // Send the schema once, then a second batch with no schema set.
   const { error, responses } = await callAppendRows([

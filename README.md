@@ -352,7 +352,9 @@ get it.
 
 TIMESTAMP, DATETIME and TIME keep microseconds on every read and write path.
 `tabledata.insertAll` and load jobs also take a TIMESTAMP as seconds since the
-epoch, as a JSON number or a string.
+epoch, as a JSON number or a string, with or without an exponent (`1.7e9`).
+The Storage Write API takes an int64 DATETIME or TIME in BigQuery's packed
+civil-time encoding (`CivilTimeEncoder`).
 
 ❌ The emulator accepts any (or no) credentials on purpose, so it does not
 enforce access control. The IAM and policy metadata endpoints may still land

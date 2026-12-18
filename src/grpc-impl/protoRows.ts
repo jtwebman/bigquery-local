@@ -173,15 +173,14 @@ function protoToBqValue(value: unknown, field: BqField): unknown {
       return /^-?\d+$/.test(text) ? microsToTimestampText(BigInt(text)) : text;
     }
     case 'DATETIME':
-      return typeof value === 'string' ? value : String(value);
+      return civilTimeText(value, true);
     case 'DATE': {
       // proto int32 days since epoch → BQ wire `YYYY-MM-DD` string.
       const days = Number(value);
       return new Date(days * 86_400_000).toISOString().slice(0, 10);
     }
     case 'TIME':
-      // proto int64 µs since midnight → BQ wire `HH:MM:SS.SSSSSS`.
-      return microsToTimeString(value);
+      return civilTimeText(value, false);
     case 'STRUCT': {
       if (typeof value !== 'object' || Array.isArray(value)) {
         throw new Error(`STRUCT field "${field.name}" expects an object`);
@@ -198,18 +197,30 @@ function protoToBqValue(value: unknown, field: BqField): unknown {
   }
 }
 
-function microsToTimeString(value: unknown): string {
-  const micros = Number(typeof value === 'string' ? value : (value as number | bigint));
-  const totalSec = Math.floor(micros / 1_000_000);
-  const us = micros - totalSec * 1_000_000;
-  const h = Math.floor(totalSec / 3600);
-  const m = Math.floor((totalSec % 3600) / 60);
-  const s = totalSec % 60;
-  const hh = h.toString().padStart(2, '0');
-  const mm = m.toString().padStart(2, '0');
-  const ss = s.toString().padStart(2, '0');
-  if (us === 0) return `${hh}:${mm}:${ss}`;
-  return `${hh}:${mm}:${ss}.${us.toString().padStart(6, '0')}`;
+/**
+ * An int64 DATETIME or TIME in BigQuery's packed civil-time layout, as
+ * CivilTimeEncoder in the Java Storage Write client builds it. From the low
+ * bit: microsecond (20 bits), second (6), minute (6), hour (5), then for
+ * DATETIME day (5), month (4) and year.
+ * https://github.com/googleapis/java-bigquerystorage/blob/main/google-cloud-bigquerystorage/src/main/java/com/google/cloud/bigquery/storage/v1/CivilTimeEncoder.java
+ */
+function civilTimeText(value: unknown, withDate: boolean): string {
+  // int64 fields are decoded with `longs: String`; a string field holds a literal.
+  const text = String(value);
+  if (!/^\d+$/.test(text)) return text;
+  const packed = BigInt(text);
+  const field = (shift: number, bits: number): string =>
+    String((packed >> BigInt(shift)) & ((1n << BigInt(bits)) - 1n)).padStart(2, '0');
+  if (
+    packed >> (withDate ? 60n : 37n) !== 0n ||
+    Number(field(0, 20)) > 999_999 ||
+    Number(field(32, 5)) > 23
+  ) {
+    throw new Error(`Invalid packed ${withDate ? 'DATETIME' : 'TIME'} value ${text}`);
+  }
+  const time = `${field(32, 5)}:${field(26, 6)}:${field(20, 6)}.${field(0, 20).padStart(6, '0')}`;
+  if (!withDate) return time;
+  return `${field(46, 14).padStart(4, '0')}-${field(42, 4)}-${field(37, 5)} ${time}`;
 }
 
 /** Handle REPEATED + scalar conversion for one field. */
