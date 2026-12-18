@@ -268,11 +268,13 @@ test('scripting variables keep microseconds', async () => {
   const rows = await query(
     `DECLARE saved_ts TIMESTAMP;
      DECLARE saved_dt DATETIME;
+     DECLARE saved_tm TIME;
      SET saved_ts = (SELECT ts FROM \`${DATASET}.t\` WHERE k = 'a');
      SET saved_dt = (SELECT dt FROM \`${DATASET}.t\` WHERE k = 'a');
-     SELECT saved_ts, saved_dt;`,
+     SET saved_tm = (SELECT tm FROM \`${DATASET}.t\` WHERE k = 'a');
+     SELECT saved_ts, saved_dt, saved_tm;`,
   );
-  assert.deepEqual(rows, [[TS_MICROS, DT]]);
+  assert.deepEqual(rows, [[TS_MICROS, DT, TM]]);
 });
 
 // ===========================================================================
@@ -324,3 +326,19 @@ for (const [destinationFormat, expected] of Object.entries({
     assert.equal(OBJECTS.get(`bq-extract/${name}`)?.toString('utf-8'), expected);
   });
 }
+
+test('an extract job writes DATE as YYYY-MM-DD', async () => {
+  await post(`/projects/${PROJECT}/datasets/${DATASET}/tables`, {
+    tableReference: { tableId: 'dates' },
+    schema: { fields: [{ name: 'd', type: 'DATE' }] },
+  });
+  await insertAll('dates', [{ d: '2026-01-02' }]);
+  await runJob({
+    extract: {
+      sourceTable: { projectId: PROJECT, datasetId: DATASET, tableId: 'dates' },
+      destinationUris: ['gs://bq-extract/dates.json'],
+      destinationFormat: 'NEWLINE_DELIMITED_JSON',
+    },
+  });
+  assert.equal(OBJECTS.get('bq-extract/dates.json')?.toString('utf-8'), '{"d":"2026-01-02"}\n');
+});

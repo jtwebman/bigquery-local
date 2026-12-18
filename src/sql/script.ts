@@ -20,6 +20,7 @@ import {
   epochMicrosToDatetime,
   microsToTimestampText,
   normalizeBqType,
+  timeToWire,
 } from '../storage/types.ts';
 import { BqError } from '../util/errors.ts';
 import { type Token, tokenize } from './tokenize.ts';
@@ -775,10 +776,11 @@ const TOP_LEVEL_NON_SELECT_KEYWORDS = new Set([
  *  must be strings with an explicit cast in SQL (see `placeholderCast`). */
 function prepareBindValue(value: unknown, bqType: BqType): unknown {
   if (value instanceof Date && bqType === 'DATE') return value.toISOString().slice(0, 10);
-  // TIMESTAMP and DATETIME read back as bigint epoch micros.
+  // TIMESTAMP, DATETIME and TIME read back as bigint micros.
   if (typeof value === 'bigint') {
     if (bqType === 'TIMESTAMP') return microsToTimestampText(value);
     if (bqType === 'DATETIME') return epochMicrosToDatetime(value);
+    if (bqType === 'TIME') return timeToWire(value);
   }
   return value;
 }
