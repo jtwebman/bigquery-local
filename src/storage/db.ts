@@ -192,9 +192,9 @@ async function loadExtension(
 }
 
 /**
- * The DuckDB storage format of every file this release creates: the oldest
- * one, which 0.7.x (DuckDB 1.5) also writes, so files move between releases
- * in both directions. A file keeps the format it was created in. Raising this
+ * The DuckDB storage format of every file this release creates. DuckDB 1.0
+ * to 1.5, and so 0.7.x, write this format too, so files move between
+ * releases in both directions. A file keeps the format it was created in. Raising this
  * locks older releases out of new files; the release notes must say so.
  */
 const STORAGE_VERSION = 'v1.0.0';

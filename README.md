@@ -585,8 +585,11 @@ for persistence, or omit it to run in memory.
 A database file holds DuckDB's storage format, and a file keeps the format it
 was created in. From 1.0.1, every new file uses the `v1.0.0` storage format,
 the one DuckDB 1.0 to 1.5 write. So files move in both directions between
-0.7.x and 1.0.1 or later: either one opens a file the other wrote, including
-saved views and SQL functions.
+0.7.x and 1.0.1 or later: either one opens a file the other wrote, with its
+tables, views and SQL functions. A view or function only runs where its SQL
+is mapped, so one saved by a newer release that calls a function the older
+release maps differently (`SHA512`, for example) fails there until you
+recreate it.
 
 A release that has to raise the pinned format says so in its release notes,
 and from then on older releases cannot open the new files it creates. Your

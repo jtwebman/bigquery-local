@@ -34,17 +34,36 @@ const POPULATE = [
   'CREATE SCHEMA ds',
   `CREATE TABLE \`ds.t\` AS
      SELECT 1 AS id, 'one' AS name, TIMESTAMP '2026-01-15 03:30:00.123456+00' AS ts,
-       ST_GEOGPOINT(1, 2) AS g
-     UNION ALL SELECT 2, 'two', TIMESTAMP '2026-01-16 00:00:00+00', ST_GEOGPOINT(3, 4)`,
+       ST_GEOGPOINT(1, 2) AS g, NUMERIC '1.5' AS n, BIGNUMERIC '2.25' AS bn,
+       JSON '{"k":1}' AS j, STRUCT(1 AS x, 'y' AS z) AS s, [1, 2] AS a
+     UNION ALL SELECT 2, 'two', TIMESTAMP '2026-01-16 00:00:00+00', ST_GEOGPOINT(3, 4),
+       NUMERIC '-3.5', BIGNUMERIC '0.5', JSON '[2]', STRUCT(2 AS x, 'w' AS z), [3]`,
   'CREATE VIEW `ds.v` AS SELECT id, UPPER(name) AS loud FROM `ds.t` WHERE id > 1',
+  'CREATE FUNCTION `ds.twice`(x INT64) AS (x * 2)',
 ];
-const READ_TABLE = 'SELECT id, name, CAST(ts AS STRING), ST_ASTEXT(g) FROM `ds.t` ORDER BY id';
-const READ_VIEW = 'SELECT id, loud FROM `ds.v`';
-const TABLE_ROWS = [
-  ['1', 'one', '2026-01-15 03:30:00.123456+00', 'POINT(1 2)'],
-  ['2', 'two', '2026-01-16 00:00:00+00', 'POINT(3 4)'],
+const READS: ReadonlyArray<readonly [string, unknown[][]]> = [
+  [
+    `SELECT id, name, CAST(ts AS STRING), ST_ASTEXT(g), n, bn,
+       TO_JSON_STRING(j), s.z, ARRAY_LENGTH(a) FROM \`ds.t\` ORDER BY id`,
+    [
+      [
+        '1',
+        'one',
+        '2026-01-15 03:30:00.123456+00',
+        'POINT(1 2)',
+        '1.5',
+        '2.25',
+        '{"k":1}',
+        'y',
+        '2',
+      ],
+      ['2', 'two', '2026-01-16 00:00:00+00', 'POINT(3 4)', '-3.5', '0.5', '[2]', 'w', '1'],
+    ],
+  ],
+  ['SELECT id, loud FROM `ds.v`', [['2', 'TWO']]],
+  ['SELECT `ds.twice`(21)', [['42']]],
 ];
-const VIEW_ROWS = [['2', 'TWO']];
+const READ_QUERIES = READS.map(([query]) => query);
 
 interface QueryResponse {
   readonly rows?: Array<{ f: Array<{ v: unknown }> }>;
@@ -98,7 +117,7 @@ async function runOn073(database: string, queries: string[]): Promise<QueryRespo
   const { stdout } = await promisify(execFile)(
     process.execPath,
     ['--input-type=module', '-e', script, database, JSON.stringify(queries)],
-    { maxBuffer: 16 * 1024 * 1024 },
+    { maxBuffer: 16 * 1024 * 1024, timeout: 120_000 },
   );
   return JSON.parse(stdout) as QueryResponse[];
 }
@@ -125,20 +144,29 @@ test('a new file uses the v1.0.0 storage format', async () => {
   assert.equal(await storageFormat(path), V1_0_0_FORMAT);
 });
 
-test('a file this release creates opens in 0.7.3 with its tables and views', async () => {
+function assertReads(responses: QueryResponse[]): void {
+  READS.forEach(([query, rows], i) => {
+    assert.deepEqual(cells(responses[i] as QueryResponse), rows, query);
+  });
+}
+
+test('a file this release creates opens and takes writes in 0.7.3', async () => {
   const path = join(dir, 'current.duckdb');
   for (const response of await runOnCurrent(path, POPULATE)) cells(response);
-  const [table, view] = await runOn073(path, [READ_TABLE, READ_VIEW]);
-  assert.deepEqual(cells(table as QueryResponse), TABLE_ROWS);
-  assert.deepEqual(cells(view as QueryResponse), VIEW_ROWS);
+  const responses = await runOn073(path, [
+    ...READ_QUERIES,
+    "INSERT INTO `ds.t` (id, name) VALUES (3, 'three')",
+  ]);
+  assertReads(responses);
+  cells(responses[READS.length] as QueryResponse);
+  const [count] = await runOnCurrent(path, ['SELECT COUNT(*) FROM `ds.t`']);
+  assert.deepEqual(cells(count as QueryResponse), [['3']]);
 });
 
-test('a file 0.7.3 wrote opens with its tables and views', async () => {
+test('a file 0.7.3 wrote opens with its tables, views and functions', async () => {
   const path = join(dir, 'from-073.duckdb');
   await writeFile(path, gunzipSync(await readFile(FIXTURE_073)));
-  const [table, view] = await runOnCurrent(path, [READ_TABLE, READ_VIEW]);
-  assert.deepEqual(cells(table as QueryResponse), TABLE_ROWS);
-  assert.deepEqual(cells(view as QueryResponse), VIEW_ROWS);
+  assertReads(await runOnCurrent(path, READ_QUERIES));
   assert.equal(await storageFormat(path), V1_0_0_FORMAT);
 });
 
