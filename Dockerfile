@@ -2,7 +2,7 @@
 #
 # Multi-stage, multi-arch image for bigquery-local.
 #
-# Base: node:24-bookworm-slim (NOT alpine). DuckDB's published native bindings
+# Base: node:24.24.0-bookworm-slim (NOT alpine). DuckDB's published native bindings
 # (@duckdb/node-bindings-linux-{x64,arm64}) are compiled against glibc; Alpine
 # uses musl and would silently fail to load the .node file at startup.
 #
@@ -11,7 +11,7 @@
 # resolved node_modules over the runtime image and adds the bin + src.
 
 # ---- Stage 1: production deps ----
-FROM node:24-bookworm-slim AS deps
+FROM node:24.24.0-bookworm-slim AS deps
 
 WORKDIR /app
 COPY package.json package-lock.json .npmrc ./
@@ -38,7 +38,7 @@ RUN npm ci --omit=dev --include=optional
 # INSTALL + LOAD spatial once at build time so the runtime
 # container doesn't hit DuckDB's extension repo on first start. The cache
 # lives under $HOME/.duckdb/extensions/<version>/<platform>/.
-FROM node:24-bookworm-slim AS extensions
+FROM node:24.24.0-bookworm-slim AS extensions
 WORKDIR /app
 COPY --from=deps /app/node_modules ./node_modules
 COPY package.json ./
@@ -51,7 +51,7 @@ RUN node --input-type=module --eval " \
     "
 
 # ---- Stage 2: runtime ----
-FROM node:24-bookworm-slim AS runtime
+FROM node:24.24.0-bookworm-slim AS runtime
 
 # tini gives the container a real PID-1 — handles SIGTERM properly so docker
 # stop doesn't hang waiting for kernel default behavior.

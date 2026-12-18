@@ -2,7 +2,7 @@
 /**
  * Capture script for the Storage Write API replay suite.
  *
- *   BQ_PROJECT_ID=stg-drops-1 npm run bq-write-replay:capture
+ *   BQ_PROJECT_ID=<your-project> npm run bq-write-replay:capture
  *
  * For each `test/conformance/bq-write-fixtures/*.fixture.json`:
  *   1. (Re-)create a BQ table in `<project>.bq_write_replay` matching
@@ -340,7 +340,11 @@ async function runOpAgainstBQ(
 }
 
 async function main(): Promise<void> {
-  const projectId = process.env['BQ_PROJECT_ID'] ?? 'stg-drops-1';
+  const projectId = process.env['BQ_PROJECT_ID'];
+  if (!projectId) {
+    console.error('Set BQ_PROJECT_ID to the BigQuery project to capture against.');
+    process.exit(1);
+  }
   console.log(`Capturing gRPC Storage Write fixtures against project ${projectId}`);
 
   const bigquery = new BigQuery({ projectId });

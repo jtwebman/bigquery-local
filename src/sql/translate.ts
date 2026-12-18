@@ -454,10 +454,14 @@ function translateRange(
         i = collected.nextIdx;
         break;
       }
-      case 'parameter':
-        out.push(rewriteParameter(tok, paramOrder));
+      case 'parameter': {
+        const placeholder = rewriteParameter(tok, paramOrder);
+        // DuckDB parses `INTERVAL $1 HOUR` only with the placeholder in parens.
+        const prev = out.findLast((part) => part.trim() !== '');
+        out.push(prev?.trim().toUpperCase() === 'INTERVAL' ? `(${placeholder})` : placeholder);
         i += 1;
         break;
+      }
       case 'raw-string':
         // BQ raw string `r'\d+'` → plain DuckDB string `'\d+'`. DuckDB's
         // default string literal doesn't interpret backslash escapes

@@ -14,7 +14,7 @@ Python / Go / Java / C# clients, dbt, and the `bq` CLI — exercised by a
 5-language conformance suite. The image is multi-arch (amd64 and arm64), and
 `PATCH` on datasets and tables actually changes state (some emulators skip that).
 
-> Status: v1.0.0, published to
+> Status: v1.0.1, published to
 > [Docker Hub](https://hub.docker.com/r/jtwebman/bigquery-local) and
 > [npm](https://www.npmjs.com/package/bigquery-local). See `BACKLOG.md` for
 > the roadmap.
@@ -28,9 +28,11 @@ new major version. The supported surface is:
 - every row marked ✅ in [Feature status](#feature-status), over REST and gRPC;
 - the CLI flags in [CLI](#cli) and the default ports 9050 and 9060;
 - the library exports of `bigquery-local` and `bigquery-local/auth`;
-- the Docker image `jtwebman/bigquery-local` for amd64 and arm64;
-- database files: a file written by one 1.x release opens in every later 1.x
-  release (see [Database files across versions](#database-files-across-versions)).
+- the Docker image `jtwebman/bigquery-local` for amd64 and arm64.
+
+Database files are not part of that promise. New files use a pinned DuckDB
+storage format, so they move between releases that share it; see
+[Database files across versions](#database-files-across-versions).
 
 Rows marked 🚧 are not part of that promise until they ship. A SQL function we
 have not mapped yet returns a clear "unsupported" error, and mapping it later
@@ -373,6 +375,11 @@ epoch, as a JSON number or a string, with or without an exponent (`1.7e9`).
 The Storage Write API takes an int64 DATETIME or TIME in BigQuery's packed
 civil-time encoding (`CivilTimeEncoder`).
 
+A time zone argument takes a tz database name (`'America/Los_Angeles'`) or a
+UTC offset (`'+05:30'`, `'-8'`), in `FORMAT_TIMESTAMP`, `PARSE_TIMESTAMP`,
+`TIMESTAMP`, `DATE`, `TIME`, `DATETIME`, `TIMESTAMP_TRUNC`, `CURRENT_DATE`,
+`CURRENT_DATETIME`, `CURRENT_TIME` and `EXTRACT(... AT TIME ZONE ...)`.
+
 ❌ The emulator accepts any (or no) credentials on purpose, so it does not
 enforce access control. The IAM and policy metadata endpoints may still land
 (🚧 above).
@@ -575,28 +582,41 @@ for persistence, or omit it to run in memory.
 
 ### Database files across versions
 
-1.0 runs on DuckDB 2.0. A database file holds DuckDB's storage format, so the
-engine version decides which files open:
+A database file holds DuckDB's storage format, and a file keeps the format it
+was created in. From 1.0.1, every new file uses the `v1.0.0` storage format,
+the one DuckDB 1.0 to 1.5 write. So files move in both directions between
+0.7.x and 1.0.1 or later: either one opens a file the other wrote, with its
+tables, views and SQL functions. A view or function only runs where its SQL
+is mapped, so one saved by a newer release that calls a function the older
+release maps differently (`SHA512`, for example) fails there until you
+recreate it.
 
-- **0.x file, opened by 1.0:** works with no steps, including saved views and
-  SQL functions. DuckDB 2.0 reads and writes the older format and does not
-  convert the file, so 0.7.x can still open it afterwards.
-- **1.0 file, opened by 0.x:** fails at startup with DuckDB's error `Trying to
-  read a database file with version number ...`. The file is not changed. To
-  go back, copy the data into a file in the older format with the DuckDB 2.x
-  CLI:
+A release that has to raise the pinned format says so in its release notes,
+and from then on older releases cannot open the new files it creates. Your
+existing files keep working. To move one to the new format, back it up, then
+copy it into a new file with the DuckDB CLI of that release:
 
-  ```sql
-  -- duckdb (2.x) CLI
-  LOAD spatial;
-  ATTACH 'bq.duckdb' AS src (READ_ONLY);
-  ATTACH 'bq-0x.duckdb' AS dst (STORAGE_VERSION 'v1.5.0');
-  COPY FROM DATABASE src TO dst;
-  ```
+```sql
+LOAD spatial;
+ATTACH 'bq.duckdb' AS src (READ_ONLY);
+ATTACH 'bq-new.duckdb' AS dst (STORAGE_VERSION '<new format>');
+COPY FROM DATABASE src TO dst;
+```
 
-  Then point 0.7.x at `bq-0x.duckdb`.
+**Files 1.0.0 created** are in the DuckDB 2.0 format. 1.0.1 and later open
+them as they are, but 0.7.x fails at startup with DuckDB's error `Trying to
+read a database file with version number ...`. To open one in 0.7.x, copy it
+into the pinned format with the DuckDB 2.x CLI:
 
-Back up a file before you upgrade if you might need to go back.
+```sql
+-- duckdb (2.x) CLI
+LOAD spatial;
+ATTACH 'bq.duckdb' AS src (READ_ONLY);
+ATTACH 'bq-v1.duckdb' AS dst (STORAGE_VERSION 'v1.0.0');
+COPY FROM DATABASE src TO dst;
+```
+
+Then point 0.7.x, or any later release, at `bq-v1.duckdb`.
 
 ## Compatibility
 
@@ -644,6 +664,10 @@ triggers the publish workflow.
    ```
 
    Or use the UI and tick "Generate release notes".
+
+   If the release raises the pinned storage format (`STORAGE_VERSION` in
+   `src/storage/db.ts`), add that to the notes, with the copy step from
+   [Database files across versions](#database-files-across-versions).
 
 Publishing triggers `.github/workflows/publish.yml`, which:
 

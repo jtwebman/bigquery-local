@@ -298,7 +298,7 @@ test('translate: realistic v0 reference query rewrites cleanly', () => {
       JSON_VALUE(e.payload, '$.licenses."us-east"') AS license,
       TIMESTAMP_SUB(CURRENT_TIMESTAMP(), INTERVAL 7 DAY) AS cutoff
     FROM \`my-project.dataset.events\` e
-    WHERE STARTS_WITH(e.type, 'drops.')
+    WHERE STARTS_WITH(e.type, 'app.')
       AND e.id IN UNNEST(@ids)
       AND e.created_at >= @since
     ORDER BY e.created_at ASC
@@ -308,7 +308,7 @@ test('translate: realistic v0 reference query rewrites cleanly', () => {
   assert.match(got, /"my-project__dataset"\."events"/);
   assert.match(got, /json_extract_string\(e\.payload, '\$\.licenses\."us-east"'\)/);
   assert.match(got, /\(CURRENT_TIMESTAMP - INTERVAL 7 DAY\)/);
-  assert.match(got, /STARTS_WITH\(e\.type, 'drops\.'\)/);
+  assert.match(got, /STARTS_WITH\(e\.type, 'app\.'\)/);
   assert.match(got, /= ANY \(\$1\)/);
   assert.match(got, /e\.created_at >= \$2/);
   assert.deepEqual(paramOrder, ['ids', 'since']);
@@ -615,8 +615,8 @@ test('translate: rewrite combinators reject wrong argument counts', () => {
   bad('SELECT SAFE_DIVIDE(1)'); // rewriteTwoArg: needs two
   bad('SELECT TIMESTAMP_SUB(x)'); // rewriteTimestampArith: needs two
   bad('SELECT PARSE_JSON(a, b)'); // rewriteOneArg: needs exactly one
-  bad('SELECT TIMESTAMP_TRUNC(x)'); // rewritePartArg2: needs (ts, PART)
-  bad('SELECT DATE_TRUNC(x)'); // dateTrunc: needs (date, PART)
+  bad('SELECT TIMESTAMP_TRUNC(x)'); // needs (ts, PART)
+  bad('SELECT DATE_TRUNC(x)'); // needs (date, PART)
   bad('SELECT DATE_DIFF(a)'); // rewriteDiff: needs three (first comma)
   bad('SELECT DATE_DIFF(a, b)'); // rewriteDiff: needs three (second comma)
   bad('SELECT GENERATE_DATE_ARRAY()'); // rewriteGenerateArray: needs (start, end)

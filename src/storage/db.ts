@@ -191,9 +191,19 @@ async function loadExtension(
   throw lastErr;
 }
 
+/**
+ * The DuckDB storage format of every file this release creates. DuckDB 1.0
+ * to 1.5, and so 0.7.x, write this format too, so files move between
+ * releases in both directions. A file keeps the format it was created in. Raising this
+ * locks older releases out of new files; the release notes must say so.
+ */
+const STORAGE_VERSION = 'v1.0.0';
+
 export async function createDb(config: DbConfig = {}): Promise<Db> {
   const path = config.path ?? ':memory:';
-  const instance = await DuckDBInstance.create(path);
+  const instance = await DuckDBInstance.create(path, {
+    storage_compatibility_version: STORAGE_VERSION,
+  });
   const connection = await instance.connect();
   // Anchor DuckDB's session timezone to UTC so unzone'd TIMESTAMP literals
   // (which BQ treats as UTC) don't drift through the host's local zone.
@@ -228,6 +238,26 @@ export async function createDb(config: DbConfig = {}): Promise<Db> {
     CREATE OR REPLACE MACRO bq_st_dwithin(g1, g2, m) AS
       bq_st_distance(g1, g2) <= m
   `);
+  // BigQuery time zone arguments. ICU reads a bare UTC offset ('+05:30',
+  // '-8') only behind a GMT prefix.
+  for (const macro of [
+    `bq_tz(z) AS regexp_replace(z, '^([+-])', 'GMT\\1')`,
+    'bq_in_zone(ts, z) AS timezone(bq_tz(z), CAST(ts AS TIMESTAMPTZ))',
+    // A zone written in the value itself wins over the argument.
+    `bq_from_zone(dt, z) AS CASE
+      WHEN regexp_matches(CAST(dt AS VARCHAR),
+        '\\d:\\d\\d(:\\d\\d(\\.\\d*)?)?(\\s*([zZ]|[+-]\\d{1,2}(:?\\d\\d)?)|\\s+[A-Za-z][A-Za-z0-9_/+-]*)$')
+        THEN CAST(dt AS TIMESTAMPTZ)
+      ELSE timezone(bq_tz(z), CAST(dt AS TIMESTAMP)) END`,
+    `bq_offset_text(s, sep) AS printf('%s%02d%s%02d',
+      CASE WHEN s < 0 THEN '-' ELSE '+' END, abs(s) // 3600, sep, abs(s) % 3600 // 60)`,
+    `bq_utc_offset(ts, z, sep) AS bq_offset_text(
+      CAST(epoch(bq_in_zone(ts, z)) - epoch(CAST(ts AS TIMESTAMPTZ)) AS BIGINT), sep)`,
+    `bq_zone_marks(text, ts, z) AS replace(replace(replace(text,
+      chr(1), bq_utc_offset(ts, z, ':')), chr(2), bq_utc_offset(ts, z, '')), chr(3), z)`,
+  ]) {
+    await connection.run(`CREATE OR REPLACE MACRO ${macro}`);
+  }
   // DuckDB has no SHA-512. The community crypto extension that supplied it is
   // not distributed for DuckDB 2.x, so hash in Node. One overload per input
   // type: BQ SHA512 takes STRING (hashed as UTF-8) or BYTES. Views and SQL

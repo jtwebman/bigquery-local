@@ -418,22 +418,6 @@ export function rewriteGenerateArray(
   return close + 1;
 }
 
-/** TIMESTAMP_TRUNC / DATETIME_TRUNC: `duckFn('part', ts)<suffix>`. */
-export function rewritePartArg2(ctx: RewriteCtx, duckFn: string, suffix: string): number {
-  const { tokens, parenIdx, endIdx, out, funcName, tr } = ctx;
-  const close = findMatchingClose(tokens, parenIdx, endIdx);
-  const commaIdx = findTopLevelComma(tokens, parenIdx + 1, close);
-  if (commaIdx === null) {
-    throw BqError.invalid(`${funcName} requires (timestamp, PART).`, funcName);
-  }
-  const tsArg = tr(parenIdx + 1, commaIdx).trim();
-  const part = sliceTokens(tokens, commaIdx + 1, close)
-    .trim()
-    .toLowerCase();
-  out.push(`${duckFn}('${part}', ${tsArg})${suffix}`);
-  return close + 1;
-}
-
 /** X_DIFF(a, b, PART) → date_diff('part', b, a) (swap for matching sign). */
 export function rewriteDiff(ctx: RewriteCtx): number {
   const { tokens, parenIdx, endIdx, out, funcName, tr } = ctx;
@@ -473,8 +457,7 @@ export function rewriteTimestampArith(ctx: RewriteCtx, op: '-' | '+'): number {
     throw BqError.invalid(`${funcName} requires two arguments.`, funcName);
   }
   const arg1 = tr(parenIdx + 1, commaIdx).trim();
-  // Arg 2 is the INTERVAL clause; pass through verbatim.
-  const arg2 = sliceTokens(tokens, commaIdx + 1, close).trim();
+  const arg2 = tr(commaIdx + 1, close).trim();
   out.push(`(${arg1} ${op} ${arg2})`);
   return close + 1;
 }

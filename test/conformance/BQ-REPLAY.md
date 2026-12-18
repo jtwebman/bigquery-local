@@ -20,16 +20,12 @@ it costs real BigQuery query bytes and needs GCP credentials.
 
 ## Capturing against real BigQuery
 
-The capture script reads the BQ project from `BQ_PROJECT_ID`,
-defaulting to `stg-drops-1`. Authenticate via Application Default
-Credentials once (`gcloud auth application-default login`), then:
+The capture script reads the BQ project from `BQ_PROJECT_ID`, which
+is required. Authenticate via Application Default Credentials once
+(`gcloud auth application-default login`), then:
 
 ```sh
-# Default project (stg-drops-1):
-npm run bq-replay:capture
-
-# Or override:
-BQ_PROJECT_ID=my-personal-project npm run bq-replay:capture
+BQ_PROJECT_ID=my-project npm run bq-replay:capture
 ```
 
 Re-running the capture overwrites every fixture's `.json`. Refresh
