@@ -350,6 +350,10 @@ form every `@google-cloud/bigquery` client before 9.6 asks for. Real BigQuery
 sends FLOAT64 seconds there. Client 9.6 and later ask for `ISO8601_STRING` and
 get it.
 
+TIMESTAMP, DATETIME and TIME keep microseconds on every read and write path.
+`tabledata.insertAll` and load jobs also take a TIMESTAMP as seconds since the
+epoch, as a JSON number or a string.
+
 ❌ The emulator accepts any (or no) credentials on purpose, so it does not
 enforce access control. The IAM and policy metadata endpoints may still land
 (🚧 above).

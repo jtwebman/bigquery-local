@@ -69,12 +69,12 @@ before(async () => {
     rows: [
       {
         json: {
-          ts: '2026-05-01T10:00:00.123Z',
-          tss: ['2026-05-01T10:00:00Z', null],
-          rec: { at: '2026-05-01T10:00:00Z' },
+          ts: '2026-05-01T10:00:00.123456Z',
+          tss: ['2026-05-01T10:00:00.000001Z', null],
+          rec: { at: '2026-05-01T10:00:00.654321Z' },
         },
       },
-      { json: { ts: '1969-12-31T23:59:58.5Z', tss: [], rec: { at: null } } },
+      { json: { ts: '1969-12-31T23:59:58.500001Z', tss: [], rec: { at: null } } },
     ],
   });
 });
@@ -145,14 +145,21 @@ function timestampCells(rows: Row[]): unknown[] {
   return [first.f[0]?.v, tss[0]?.v, tss[1]?.v, rec(first), second.f[0]?.v, rec(second)];
 }
 
-const INT64 = ['1777629600123000', '1777629600000000', null, '1777629600000000', '-1500000', null];
-const FLOAT64 = ['1777629600.123', '1777629600.0', null, '1777629600.0', '-1.5', null];
-const ISO = [
-  '2026-05-01T10:00:00.123000000000Z',
-  '2026-05-01T10:00:00.000000000000Z',
+const INT64 = ['1777629600123456', '1777629600000001', null, '1777629600654321', '-1499999', null];
+const FLOAT64 = [
+  '1777629600.123456',
+  '1777629600.000001',
   null,
-  '2026-05-01T10:00:00.000000000000Z',
-  '1969-12-31T23:59:58.500000000000Z',
+  '1777629600.654321',
+  '-1.499999',
+  null,
+];
+const ISO = [
+  '2026-05-01T10:00:00.123456000000Z',
+  '2026-05-01T10:00:00.000001000000Z',
+  null,
+  '2026-05-01T10:00:00.654321000000Z',
+  '1969-12-31T23:59:58.500001000000Z',
   null,
 ];
 
@@ -220,13 +227,14 @@ for (const [endpoint, call] of Object.entries(endpoints)) {
 type Ts = { value: string } | null;
 type ClientRow = { ts: Ts; tss: Ts[]; rec: { at: Ts } };
 
+// The clients read micros into a PreciseDate, whose ISO form has 9 digits.
 const EXPECTED_CLIENT_ROWS = [
   {
-    ts: '2026-05-01T10:00:00.123Z',
-    tss: ['2026-05-01T10:00:00.000Z', null],
-    at: '2026-05-01T10:00:00.000Z',
+    ts: '2026-05-01T10:00:00.123456000Z',
+    tss: ['2026-05-01T10:00:00.000001000Z', null],
+    at: '2026-05-01T10:00:00.654321000Z',
   },
-  { ts: '1969-12-31T23:59:58.500Z', tss: [], at: null },
+  { ts: '1969-12-31T23:59:58.500001000Z', tss: [], at: null },
 ];
 
 function clientValues(rows: ClientRow[]): unknown[] {

@@ -183,6 +183,42 @@ test('AppendRows _default stream writes rows that show up in the table', async (
   assert.equal(rows[1]?.['active'], false);
 });
 
+test('AppendRows keeps all six fraction digits of an int64 micros TIMESTAMP', async () => {
+  const table = 'append_ts';
+  const tsFields: BqField[] = [{ name: 'ts', type: 'TIMESTAMP' }];
+  await db.exec(buildCreateTableSql(PROJECT, DATASET, table, tsFields));
+  await upsertTable(db, {
+    project: PROJECT,
+    datasetId: DATASET,
+    tableId: table,
+    type: 'TABLE',
+    schema: { fields: tsFields },
+  });
+  const tsRowType = protobuf.Root.fromJSON({
+    nested: { Row: { fields: { ts: { type: 'int64', id: 1 } } } },
+  }).lookupType('Row');
+  const { error } = await callAppendRows([
+    {
+      writeStream: `projects/${PROJECT}/datasets/${DATASET}/tables/${table}/streams/_default`,
+      protoRows: {
+        writerSchema: {
+          protoDescriptor: { name: 'Row', field: [{ name: 'ts', number: 1, type: 3, label: 1 }] },
+        },
+        rows: {
+          serializedRows: [
+            tsRowType.encode(tsRowType.fromObject({ ts: '1767323045123456' })).finish(),
+          ],
+        },
+      },
+    },
+  ]);
+  assert.equal(error, null);
+  const rows = await db.query<Record<string, unknown>>(
+    `SELECT epoch_us(ts) AS us FROM ${qualifiedTableName(PROJECT, DATASET, table)}`,
+  );
+  assert.deepEqual(rows, [{ us: 1767323045123456n }]);
+});
+
 test('Subsequent AppendRows requests reuse the writer schema from the first', async () => {
   // Send the schema once, then a second batch with no schema set.
   const { error, responses } = await callAppendRows([
