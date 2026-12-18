@@ -752,10 +752,10 @@ BQ's `FARM_FINGERPRINT(value)` → INT64 via Google FarmHash `Fingerprint64`
 bit-exact with BQ, so it can't be approximated with DuckDB's `hash()`. Two
 viable paths:
 - **Upstream a FarmHash DuckDB extension** (C++ vendoring Google's MIT
-  source) to community-extensions, then `INSTALL farmhash FROM community`
-  like we do `crypto`. The community pipeline owns the per-platform/version
-  builds. Preferred over a per-project extension (which we'd have to rebuild
-  for every DuckDB version × platform).
+  source) to community-extensions, then `INSTALL farmhash FROM community`.
+  The community pipeline owns the per-platform/version builds, though the
+  crypto extension shows a community extension can stop shipping for a new
+  DuckDB major.
 - **Pure-JS** `Fingerprint64` UDF, registered like `bq_sha512`. Needs a JS
   impl verified bit-exact against BQ.
 Currently a precise `unsupportedFeature` error. Moderately common in BQ for

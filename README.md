@@ -578,9 +578,9 @@ for persistence, or omit it to run in memory.
 1.0 runs on DuckDB 2.0. A database file holds DuckDB's storage format, so the
 engine version decides which files open:
 
-- **0.x file, opened by 1.0:** works with no steps. DuckDB 2.0 reads and writes
-  the older format and does not convert the file, so 0.7.x can still open it
-  afterwards.
+- **0.x file, opened by 1.0:** works with no steps, including saved views and
+  SQL functions. DuckDB 2.0 reads and writes the older format and does not
+  convert the file, so 0.7.x can still open it afterwards.
 - **1.0 file, opened by 0.x:** fails at startup with DuckDB's error `Trying to
   read a database file with version number ...`. The file is not changed. To
   go back, copy the data into a file in the older format with the DuckDB 2.x

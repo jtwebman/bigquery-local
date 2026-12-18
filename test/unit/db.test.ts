@@ -342,3 +342,22 @@ test('a process that registered a scalar function exits once the database closes
     timeout: 30_000,
   });
 });
+
+test("crypto_hash('sha2-512', x) still works for views and SQL functions saved by 0.x", async () => {
+  const db = await createDb();
+  try {
+    const rows = await db.query<{ h: string }>(
+      "SELECT lower(hex(crypto_hash('sha2-512', 'abc'))) AS h",
+    );
+    assert.equal(
+      rows[0]?.h,
+      'ddaf35a193617abacc417349ae20413112e6fa4e89a97ea20a9eeee64b55d39a2192992a274fc1a836ba3c23a3feebbd454d4423643ce80e2a9ac94fa54ca49f',
+    );
+    await assert.rejects(
+      db.query("SELECT crypto_hash('md5', 'abc') AS h"),
+      /only supports sha2-512/,
+    );
+  } finally {
+    await db.close();
+  }
+});

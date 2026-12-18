@@ -86,6 +86,20 @@ test('SHA512(NULL) is NULL', async () => {
   assert.equal(await scalar('SELECT SHA512(CAST(NULL AS STRING)) AS x'), null);
 });
 
+test('SHA512 of a column is NULL on NULL rows and a digest on the rest', async () => {
+  const { json } = await postQuery(
+    "SELECT TO_HEX(SHA512(s)) AS h FROM UNNEST(['abc', CAST(NULL AS STRING)]) AS s ORDER BY h",
+  );
+  const rows = (json as { rows: Array<{ f: Array<{ v: unknown }> }> }).rows;
+  assert.deepEqual(
+    rows.map((r) => r.f[0]?.v),
+    [
+      null,
+      'ddaf35a193617abacc417349ae20413112e6fa4e89a97ea20a9eeee64b55d39a2192992a274fc1a836ba3c23a3feebbd454d4423643ce80e2a9ac94fa54ca49f',
+    ],
+  );
+});
+
 test('SHA512 hashes BYTES input as raw bytes', async () => {
   assert.equal(
     await scalar("SELECT TO_HEX(SHA512(FROM_HEX('616263'))) AS x"),

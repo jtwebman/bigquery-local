@@ -230,25 +230,37 @@ export async function createDb(config: DbConfig = {}): Promise<Db> {
   `);
   // DuckDB has no SHA-512. The community crypto extension that supplied it is
   // not distributed for DuckDB 2.x, so hash in Node. One overload per input
-  // type: BQ SHA512 takes STRING (hashed as UTF-8) or BYTES.
+  // type: BQ SHA512 takes STRING (hashed as UTF-8) or BYTES. Views and SQL
+  // functions saved by 0.x call the extension's crypto_hash('sha2-512', x),
+  // so that name is kept for files written before 1.0.
   for (const argType of [VARCHAR, BLOB]) {
-    const sha512 = DuckDBScalarFunction.create({
-      name: 'bq_sha512',
-      returnType: BLOB,
-      parameterTypes: [argType],
-      mainFunction: (_info, chunk, output) => {
-        const input = chunk.getColumnVector(0);
-        for (let row = 0; row < chunk.rowCount; row++) {
-          // NULL never gets here: without special handling DuckDB returns NULL itself.
-          const value = input.getItem(row);
-          const bytes = value instanceof DuckDBBlobValue ? value.bytes : String(value);
-          output.setItem(row, new DuckDBBlobValue(createHash('sha512').update(bytes).digest()));
-        }
-        output.flush();
-      },
-    });
-    connection.registerScalarFunction(sha512);
-    sha512.destroySync();
+    for (const parameterTypes of [[argType], [VARCHAR, argType]]) {
+      const legacy = parameterTypes.length === 2;
+      const sha512 = DuckDBScalarFunction.create({
+        name: legacy ? 'crypto_hash' : 'bq_sha512',
+        returnType: BLOB,
+        parameterTypes,
+        mainFunction: (_info, chunk, output) => {
+          const input = chunk.getColumnVector(parameterTypes.length - 1);
+          const algorithm = legacy ? chunk.getColumnVector(0) : undefined;
+          for (let row = 0; row < chunk.rowCount; row++) {
+            if (algorithm !== undefined && algorithm.getItem(row) !== 'sha2-512') {
+              throw new Error('crypto_hash only supports sha2-512 in bigquery-local.');
+            }
+            const value = input.getItem(row);
+            if (value === null) {
+              output.setItem(row, null);
+              continue;
+            }
+            const bytes = value instanceof DuckDBBlobValue ? value.bytes : String(value);
+            output.setItem(row, new DuckDBBlobValue(createHash('sha512').update(bytes).digest()));
+          }
+          output.flush();
+        },
+      });
+      connection.registerScalarFunction(sha512);
+      sha512.destroySync();
+    }
   }
   // BIGNUMERIC alias: real BQ BIGNUMERIC is DECIMAL(76, 38); DuckDB caps DECIMAL
   // precision at 38, so we back it with DECIMAL(38, 9) — same as NUMERIC. The
