@@ -13,6 +13,8 @@
 
 import { createHash } from 'node:crypto';
 
+import { type DateTimeKind, formatDateTime, parseDateTime } from '../sql/dateTimeFormat.ts';
+
 import {
   BIGINT,
   BLOB,
@@ -253,19 +255,6 @@ export async function createDb(config: DbConfig = {}): Promise<Db> {
         '\\d:\\d\\d(:\\d\\d(\\.\\d*)?)?(\\s*([zZ]|[+-]\\d{1,2}(:?\\d\\d)?)|\\s+[A-Za-z][A-Za-z0-9_/+-]*)$')
         THEN CAST(dt AS TIMESTAMPTZ)
       ELSE timezone(bq_tz(z), CAST(dt AS TIMESTAMP)) END`,
-    `bq_offset_text(s, sep) AS printf('%s%02d%s%02d',
-      CASE WHEN s < 0 THEN '-' ELSE '+' END, abs(s) // 3600, sep, abs(s) % 3600 // 60)`,
-    `bq_utc_offset(ts, z, sep) AS bq_offset_text(
-      CAST(epoch(bq_in_zone(ts, z)) - epoch(CAST(ts AS TIMESTAMPTZ)) AS BIGINT), sep)`,
-    // %Z: UTC, UTC-8, UTC+0530.
-    `bq_zone_name(ts, z) AS (WITH o AS (SELECT CAST(epoch(bq_in_zone(ts, z))
-      - epoch(CAST(ts AS TIMESTAMPTZ)) AS BIGINT) AS s)
-      SELECT CASE WHEN s = 0 THEN 'UTC'
-        WHEN s % 3600 = 0 THEN printf('UTC%+d', s // 3600)
-        ELSE 'UTC' || bq_offset_text(s, '') END FROM o)`,
-    `bq_zone_marks(text, ts, z) AS replace(replace(replace(text,
-      chr(1), bq_utc_offset(ts, z, ':')), chr(2), bq_utc_offset(ts, z, '')), chr(3),
-      bq_zone_name(ts, z))`,
   ]) {
     await connection.run(`CREATE OR REPLACE MACRO ${macro}`);
   }
@@ -313,6 +302,43 @@ export async function createDb(config: DbConfig = {}): Promise<Db> {
       connection.registerScalarFunction(sha512);
       sha512.destroySync();
     }
+  }
+  // FORMAT_* and PARSE_* on DATE, TIME, DATETIME and TIMESTAMP. DuckDB's
+  // strftime and strptime know a different set of format elements.
+  for (const [name, parameterTypes, run] of [
+    [
+      'bq_format',
+      [VARCHAR, VARCHAR, BIGINT, BIGINT],
+      (args: unknown[]) =>
+        formatDateTime(
+          args[0] as DateTimeKind,
+          args[1] as string,
+          args[2] as bigint,
+          Number(args[3]),
+        ),
+    ],
+    [
+      'bq_parse',
+      [VARCHAR, VARCHAR, VARCHAR],
+      (args: unknown[]) =>
+        parseDateTime(args[0] as DateTimeKind, args[1] as string, args[2] as string),
+    ],
+  ] as const) {
+    const fn = DuckDBScalarFunction.create({
+      name,
+      returnType: VARCHAR,
+      parameterTypes,
+      mainFunction: (_info, chunk, output) => {
+        const vectors = parameterTypes.map((_, i) => chunk.getColumnVector(i));
+        for (let row = 0; row < chunk.rowCount; row++) {
+          const args = vectors.map((v) => v.getItem(row));
+          output.setItem(row, args.includes(null) ? null : run(args));
+        }
+        output.flush();
+      },
+    });
+    connection.registerScalarFunction(fn);
+    fn.destroySync();
   }
   // BIGNUMERIC alias: real BQ BIGNUMERIC is DECIMAL(76, 38); DuckDB caps DECIMAL
   // precision at 38, so we back it with DECIMAL(38, 9) — same as NUMERIC. The

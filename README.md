@@ -14,7 +14,7 @@ Python / Go / Java / C# clients, dbt, and the `bq` CLI — exercised by a
 5-language conformance suite. The image is multi-arch (amd64 and arm64), and
 `PATCH` on datasets and tables actually changes state (some emulators skip that).
 
-> Status: v1.0.2, published to
+> Status: v1.0.3, published to
 > [Docker Hub](https://hub.docker.com/r/jtwebman/bigquery-local) and
 > [npm](https://www.npmjs.com/package/bigquery-local). See `BACKLOG.md` for
 > the roadmap.
@@ -381,8 +381,15 @@ UTC offset (`'+05:30'`, `'-8'`), in `FORMAT_TIMESTAMP`, `PARSE_TIMESTAMP`,
 `CURRENT_DATETIME`, `CURRENT_TIME` and `EXTRACT(... AT TIME ZONE ...)`.
 `FORMAT_TIMESTAMP` prints `%Z` as BigQuery does, as the offset in effect:
 `UTC`, `UTC-8`, `UTC+0530`. `PARSE_TIMESTAMP` reads those forms back.
-`FORMAT_DATE` and `FORMAT_DATETIME` print `%Z`, `%z` and `%Ez` as written, and
-`PARSE_DATE` and `PARSE_DATETIME` reject them.
+
+`FORMAT_DATE`, `FORMAT_TIME`, `FORMAT_DATETIME`, `FORMAT_TIMESTAMP` and the
+four `PARSE_*` functions take BigQuery's format elements, ported from
+[GoogleSQL](https://github.com/google/googlesql/blob/master/googlesql/public/functions/date_time_util.cc)
+and checked against its compliance tests. An element a type has no part for
+prints as written: `FORMAT_DATE('%H', ...)` gives `%H`, and `FORMAT_TIME` and
+`FORMAT_DATETIME` print the zone elements as written. `PARSE_*` rejects those
+elements and returns BigQuery's errors for bad input, such as `Failed to parse
+input string "2025-13-01"`. `SAFE.PARSE_*` returns NULL instead.
 
 ❌ The emulator accepts any (or no) credentials on purpose, so it does not
 enforce access control. The IAM and policy metadata endpoints may still land

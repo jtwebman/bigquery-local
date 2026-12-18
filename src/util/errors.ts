@@ -85,7 +85,9 @@ export class BqError extends Error {
   }
 
   static invalid(message: string, location?: string): BqError {
-    return new BqError('invalid', message, location);
+    // DuckDB prefixes an error thrown by a scalar function, such as a PARSE_*
+    // error from bq_parse, with its exception class.
+    return new BqError('invalid', message.replace(/^Invalid Input Error: /, ''), location);
   }
 
   static accessDenied(message: string, location?: string): BqError {

@@ -814,7 +814,7 @@ function handleIdentifier(
 
   // `SAFE.<FN>(args)` — BQ's SAFE prefix wraps any scalar function so errors
   // return NULL. DuckDB has `try(expr)` with the same semantics; emit
-  // `try(<FN>(args))` after recursing through the args.
+  // `try(<FN>(args))` with the call translated as it would be without SAFE.
   if (upper === 'SAFE') {
     const dotIdx = skipWhitespace(tokens, i + 1, endIdx);
     if (dotIdx !== null) {
@@ -826,8 +826,7 @@ function handleIdentifier(
           const openParen = findFollowingOpenParen(tokens, fnIdx + 1, endIdx);
           if (openParen !== null) {
             const close = findMatchingClose(tokens, openParen, endIdx);
-            const innerArgs = translateRange(tokens, openParen + 1, close, paramOrder, project);
-            out.push(`try(${fnTok.value}(${innerArgs}))`);
+            out.push(`try(${translateRange(tokens, fnIdx, close + 1, paramOrder, project)})`);
             return close + 1;
           }
         }

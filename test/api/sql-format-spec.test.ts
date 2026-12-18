@@ -106,7 +106,7 @@ test('PARSE_DATE round-trips with %Y-%m-%d', async () => {
 
 test('PARSE_TIMESTAMP round-trips with %Y-%m-%d %H:%M:%S', async () => {
   const v = await scalar("SELECT PARSE_TIMESTAMP('%Y-%m-%d %H:%M:%S', '2026-05-17 10:30:45') AS x");
-  assert.match(String(v), /^2026-05-17T10:30:45/);
+  assert.equal(v, String(BigInt(Date.UTC(2026, 4, 17, 10, 30, 45)) * 1000n));
 });
 
 // ---------------------------------------------------------------------------
