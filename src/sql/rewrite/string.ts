@@ -1,4 +1,4 @@
-import { type Token, sliceTokens } from '../tokenize.ts';
+import type { Token } from '../tokenize.ts';
 import type { CallHandler, RewriteCtx } from './context.ts';
 import {
   extractStringLiteral,
@@ -65,11 +65,13 @@ function castToString(passThrough: string, macro: string): CallHandler {
       else if (t.kind === 'punctuation' && ')]}'.includes(t.value)) depth -= 1;
       else if (depth === 0 && t.kind === 'identifier' && t.value.toUpperCase() === 'AS') asIdx = j;
     }
+    const target = tokens
+      .slice(asIdx === null ? close : asIdx + 1, close)
+      .filter((t) => !['whitespace', 'line-comment', 'block-comment'].includes(t.kind));
     if (
       asIdx === null ||
-      sliceTokens(tokens, asIdx + 1, close)
-        .trim()
-        .toUpperCase() !== 'STRING'
+      target.length !== 1 ||
+      target[0]?.value.replace(/`/g, '').toUpperCase() !== 'STRING'
     ) {
       out.push(passThrough);
       return i + 1;

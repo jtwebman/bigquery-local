@@ -246,6 +246,9 @@ function scalarPlaceholderCast(type: BqType): string | null {
       return '::TIME';
     case 'INTERVAL':
       return '::INTERVAL';
+    case 'NUMERIC':
+    case 'BIGNUMERIC':
+      return '::DECIMAL(38, 9)';
     default:
       return null;
   }

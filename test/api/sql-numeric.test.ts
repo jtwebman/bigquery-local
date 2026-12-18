@@ -263,3 +263,44 @@ test('tabledata.list prints NUMERIC and BIGNUMERIC the same way', async () => {
 test('a NUMERIC script variable keeps its type', async () => {
   assert.equal(await scalar("DECLARE n NUMERIC DEFAULT NUMERIC '2.5'; SELECT n * 2 AS x"), '5');
 });
+
+test('a NUMERIC EXECUTE IMMEDIATE USING value keeps its type', async () => {
+  assert.equal(
+    await scalar(
+      "DECLARE y NUMERIC; EXECUTE IMMEDIATE 'SELECT ? * 2' INTO y USING NUMERIC '2.5'; SELECT y AS x",
+    ),
+    '5',
+  );
+  assert.equal(
+    await scalar(
+      "DECLARE y STRING; EXECUTE IMMEDIATE 'SELECT CAST(@p AS STRING)' INTO y USING NUMERIC '9.50' AS p; SELECT y AS x",
+    ),
+    '9.5',
+  );
+});
+
+test('a NUMERIC query parameter casts to STRING in its shortest form', async () => {
+  const res = await fetch(`${server.url}/projects/${PROJECT}/queries`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({
+      query: 'SELECT CAST(@n AS STRING) AS x, @n * 2 AS y',
+      parameterMode: 'NAMED',
+      queryParameters: [
+        { name: 'n', parameterType: { type: 'NUMERIC' }, parameterValue: { value: '1.50' } },
+      ],
+    }),
+  });
+  const body = (await res.json()) as { rows: Array<{ f: Array<{ v: unknown }> }> };
+  assert.deepEqual(
+    body.rows[0]?.f.map((c) => c.v),
+    ['1.5', '3'],
+  );
+});
+
+test('CAST to STRING allows a comment or backticks around the type', async () => {
+  const row = (
+    await query("SELECT CAST(NUMERIC '2.50' AS /* c */ STRING), CAST(NUMERIC '2.50' AS `STRING`)")
+  ).rows[0]?.f.map((c) => c.v);
+  assert.deepEqual(row, ['2.5', '2.5']);
+});
