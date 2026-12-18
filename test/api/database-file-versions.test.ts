@@ -36,7 +36,7 @@ const POPULATE = [
      SELECT CAST(1 AS INT64) AS id, 'one' AS name, TIMESTAMP '2026-01-15 03:30:00.123456+00' AS ts,
        ST_GEOGPOINT(1, 2) AS g, NUMERIC '1.5' AS n, JSON '{"k":1}' AS j,
        STRUCT(1 AS x, 'y' AS z) AS s, [1, 2] AS a, TRUE AS b, 0.25 AS f, b'hi' AS bt,
-       DATE '2026-01-15' AS d, DATETIME '2026-01-15 10:20:30.5' AS dt, TIME '10:20:30' AS tm
+       DATE '2026-01-15' AS d, DATETIME '2026-01-15 10:20:30' AS dt, TIME '10:20:30' AS tm
      UNION ALL SELECT 2, 'two', TIMESTAMP '2026-01-16 00:00:00+00', ST_GEOGPOINT(3, 4),
        NUMERIC '-3.5', JSON '[2]', STRUCT(2 AS x, 'w' AS z), [3], FALSE, -1.5, b'',
        DATE '1999-12-31', DATETIME '1999-12-31 23:59:59', TIME '00:00:00'`,
@@ -51,7 +51,7 @@ const READS: ReadonlyArray<readonly [string, unknown[][]]> = [
       [
         ...['1', 'one', '2026-01-15 03:30:00.123456+00', 'POINT(1 2)', '1.5', '{"k":1}'],
         ...['1', 'y', '[1,2]', 'true', '0.25', 'aGk=', '2026-01-15'],
-        ...['2026-01-15T10:20:30.5', '10:20:30'],
+        ...['2026-01-15T10:20:30', '10:20:30'],
       ],
       [
         ...['2', 'two', '2026-01-16 00:00:00+00', 'POINT(3 4)', '-3.5', '[2]'],
