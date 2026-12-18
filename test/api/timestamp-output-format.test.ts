@@ -151,6 +151,12 @@ const cases: ReadonlyArray<{ name: string; opts: FormatOptions; expected: unknow
   { name: 'no formatOptions keeps int64 micros', opts: {}, expected: INT64 },
   { name: 'useInt64Timestamp=true', opts: { useInt64Timestamp: true }, expected: INT64 },
   { name: 'useInt64Timestamp=false', opts: { useInt64Timestamp: false }, expected: FLOAT64 },
+  {
+    name: 'useInt64Timestamp=True, as the Python client spells it',
+    opts: { useInt64Timestamp: 'True' },
+    expected: INT64,
+  },
+  { name: 'useInt64Timestamp=False', opts: { useInt64Timestamp: 'False' }, expected: FLOAT64 },
   { name: 'INT64', opts: { timestampOutputFormat: 'INT64' }, expected: INT64 },
   { name: 'FLOAT64', opts: { timestampOutputFormat: 'FLOAT64' }, expected: FLOAT64 },
   { name: 'ISO8601_STRING', opts: { timestampOutputFormat: 'ISO8601_STRING' }, expected: ISO },
