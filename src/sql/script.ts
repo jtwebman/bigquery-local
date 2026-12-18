@@ -24,7 +24,7 @@ import {
 } from '../storage/types.ts';
 import { BqError } from '../util/errors.ts';
 import { type Token, tokenize } from './tokenize.ts';
-import { translate } from './translate.ts';
+import { castPlaceholder, translate } from './translate.ts';
 
 // ---------------------------------------------------------------------------
 // Variable scope
@@ -229,10 +229,7 @@ async function runExecuteImmediate(
     values.push(v.value);
     // A DECIMAL reads back as text, so its placeholder needs the type back.
     if (v.columnType?.startsWith('DECIMAL') === true) {
-      boundSql = boundSql.replace(
-        new RegExp(`\\$${k + 1}(?!\\d)`, 'g'),
-        `$$${k + 1}::${v.columnType}`,
-      );
+      boundSql = castPlaceholder(boundSql, k + 1, `::${v.columnType}`);
     }
   }
 
@@ -822,6 +819,9 @@ function placeholderCast(t: BqType): string {
     case 'NUMERIC':
     case 'BIGNUMERIC':
       return '::DECIMAL(38, 9)';
+    // A NUMERIC result stored in a FLOAT64 variable is decimal text.
+    case 'FLOAT64':
+      return '::DOUBLE';
     default:
       return '';
   }

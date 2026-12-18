@@ -151,6 +151,12 @@ const DUCKDB_RESERVED_BUT_BQ_ALLOWED = new Set<string>([
   'USER',
 ]);
 
+/** Append `cast` to each `$n` placeholder in translated SQL, skipping quoted text. */
+export function castPlaceholder(sql: string, n: number, cast: string): string {
+  const pattern = new RegExp(`'[^']*'|"[^"]*"|\\$${n}(?!\\d)`, 'g');
+  return sql.replace(pattern, (m) => (m.startsWith('$') ? `${m}${cast}` : m));
+}
+
 export function translate(sql: string, options: TranslateOptions): TranslateResult {
   const tokens = rewriteXor(tokenize(sql));
   const paramOrder: string[] = [];

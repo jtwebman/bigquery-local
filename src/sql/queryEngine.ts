@@ -49,7 +49,7 @@ import {
   parseViewDdl,
 } from './ddl.ts';
 import { registerJsUdf } from './jsUdf.ts';
-import { translate } from './translate.ts';
+import { castPlaceholder, translate } from './translate.ts';
 
 // ---------------------------------------------------------------------------
 // Parsed query parameter
@@ -296,10 +296,7 @@ function augmentPlaceholderCasts(
       cast = scalarPlaceholderCast(param.type);
     }
     if (cast === null) continue;
-    const placeholderNumber = i + 1;
-    const pattern = new RegExp(`\\$${placeholderNumber}(?!\\d)`, 'g');
-    const replacement = `$${placeholderNumber}${cast}`;
-    result = result.replace(pattern, () => replacement);
+    result = castPlaceholder(result, i + 1, cast);
   }
   return result;
 }

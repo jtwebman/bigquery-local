@@ -304,3 +304,40 @@ test('CAST to STRING allows a comment or backticks around the type', async () =>
   ).rows[0]?.f.map((c) => c.v);
   assert.deepEqual(row, ['2.5', '2.5']);
 });
+
+test('a NUMERIC result stored in a FLOAT64 variable stays a number', async () => {
+  assert.equal(
+    await scalar(
+      "DECLARE f FLOAT64; SET (f) = (SELECT SUM(x) FROM UNNEST([NUMERIC '1.25', 1]) x); SELECT f * 2 AS x",
+    ),
+    '4.5',
+  );
+  assert.equal(
+    await scalar(
+      `DECLARE f FLOAT64; EXECUTE IMMEDIATE "SELECT NUMERIC '2.5'" INTO f; SELECT f + 1 AS x`,
+    ),
+    '3.5',
+  );
+});
+
+test('a placeholder cast leaves a $1 inside a string alone', async () => {
+  assert.equal(
+    await scalar(
+      `DECLARE y STRING; EXECUTE IMMEDIATE 'SELECT CONCAT("costs $1 ", CAST(? AS STRING))' INTO y USING NUMERIC '1.5'; SELECT y AS x`,
+    ),
+    'costs $1 1.5',
+  );
+  const res = await fetch(`${server.url}/projects/${PROJECT}/queries`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({
+      query: "SELECT CONCAT('costs $1 ', CAST(@n AS STRING)) AS x",
+      parameterMode: 'NAMED',
+      queryParameters: [
+        { name: 'n', parameterType: { type: 'NUMERIC' }, parameterValue: { value: '1.50' } },
+      ],
+    }),
+  });
+  const body = (await res.json()) as { rows: Array<{ f: Array<{ v: unknown }> }> };
+  assert.equal(body.rows[0]?.f[0]?.v, 'costs $1 1.5');
+});
