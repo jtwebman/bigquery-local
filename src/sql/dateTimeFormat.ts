@@ -500,16 +500,20 @@ function strftime(format: string, t: Moment): string {
   return out;
 }
 
-// A zone is on daylight time when its offset is above the lower of its
-// January and July offsets that year.
+// ICU names daylight time where it has a name for the zone. Otherwise a zone
+// is on daylight time when its offset is above the lower of its January and
+// July offsets that year.
 function isDst(zone: string, us: bigint): boolean {
   try {
     if (offsetZone(zone) !== null) return false;
-    const format = zoneFormat(zone);
-    const year = new Date(Number(us / 1000n)).getUTCFullYear();
+    const name = zoneNameAt(intlFormat(zone, 'long'), us);
+    if (/Daylight|Summer/.test(name)) return true;
+    if (/Standard/.test(name)) return false;
+    const format = intlFormat(zone, 'longOffset');
+    const { year } = moment(us, 0);
     const at = (month: number): number =>
-      offsetSecondsAt(format, BigInt(Date.UTC(year, month, 1)) * 1000n);
-    return offsetSecondsAt(format, us) > Math.min(at(0), at(6));
+      offsetSecondsAt(format, BigInt(daysFromCivil(year, month, 1)) * US_PER_DAY);
+    return offsetSecondsAt(format, us) > Math.min(at(1), at(7));
   } catch {
     return false;
   }
@@ -805,30 +809,38 @@ function offsetZone(zone: string): number | null {
 
 // absl looks a zone name up by exact case; Intl ignores case and returns the
 // canonical name.
-const zoneFormats = new Map<string, Intl.DateTimeFormat>();
+const intlFormats = new Map<string, Intl.DateTimeFormat>();
 
-function zoneFormat(zone: string): Intl.DateTimeFormat {
-  const known = zoneFormats.get(zone);
-  if (known !== undefined) return known;
-  if (zone === '') fail('Invalid empty time zone');
-  let resolved: string;
-  let format: Intl.DateTimeFormat;
-  try {
-    format = new Intl.DateTimeFormat('en-US', { timeZone: zone, timeZoneName: 'longOffset' });
-    resolved = format.resolvedOptions().timeZone;
-  } catch {
-    return fail(`Invalid time zone: ${zone}`);
+function intlFormat(zone: string, timeZoneName: 'long' | 'longOffset'): Intl.DateTimeFormat {
+  const key = `${timeZoneName} ${zone}`;
+  let format = intlFormats.get(key);
+  if (format === undefined) {
+    format = new Intl.DateTimeFormat('en-US', { timeZone: zone, timeZoneName });
+    intlFormats.set(key, format);
   }
-  if (resolved !== zone && resolved.toLowerCase() === zone.toLowerCase()) {
-    fail(`Invalid time zone: ${zone}`);
-  }
-  zoneFormats.set(zone, format);
   return format;
 }
 
+function zoneFormat(zone: string): Intl.DateTimeFormat {
+  if (zone === '') fail('Invalid empty time zone');
+  let format: Intl.DateTimeFormat;
+  try {
+    format = intlFormat(zone, 'longOffset');
+  } catch {
+    return fail(`Invalid time zone: ${zone}`);
+  }
+  const resolved = format.resolvedOptions().timeZone;
+  if (resolved !== zone && resolved.toLowerCase() === zone.toLowerCase()) {
+    fail(`Invalid time zone: ${zone}`);
+  }
+  return format;
+}
+
+const zoneNameAt = (format: Intl.DateTimeFormat, us: bigint): string =>
+  format.formatToParts(Number(us / 1000n)).find((p) => p.type === 'timeZoneName')?.value ?? '';
+
 function offsetSecondsAt(format: Intl.DateTimeFormat, us: bigint): number {
-  const name =
-    format.formatToParts(Number(us / 1000n)).find((p) => p.type === 'timeZoneName')?.value ?? '';
+  const name = zoneNameAt(format, us);
   const m = /^GMT([+-])(\d\d):(\d\d)(?::(\d\d))?$/.exec(name);
   if (m === null) return 0;
   return (m[1] === '-' ? -1 : 1) * (Number(m[2]) * 3600 + Number(m[3]) * 60 + Number(m[4] ?? 0));
