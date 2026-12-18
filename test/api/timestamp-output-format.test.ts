@@ -105,6 +105,15 @@ function queryString(opts: FormatOptions): string {
   return qs.toString();
 }
 
+test('jobs.query treats JSON null formatOptions as unset', async () => {
+  for (const formatOptions of [null, { timestampOutputFormat: null, useInt64Timestamp: null }]) {
+    const body = (await post(`/projects/${PROJECT}/queries`, { query: SELECT, formatOptions })) as {
+      rows: Row[];
+    };
+    assert.deepEqual(timestampCells(body.rows), INT64);
+  }
+});
+
 const endpoints: Record<string, (opts: FormatOptions) => Promise<Response>> = {
   'jobs.query': (opts) =>
     fetch(`${server.url}/projects/${PROJECT}/queries`, {

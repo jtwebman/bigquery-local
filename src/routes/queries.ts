@@ -93,7 +93,7 @@ function parseQueryBody(body: unknown): ParsedQueryBody {
       ? undefined
       : expectBoolean(obj['useQueryCache'], 'useQueryCache');
   const formatOptions =
-    obj['formatOptions'] === undefined ? {} : asObject(obj['formatOptions'], 'formatOptions');
+    obj['formatOptions'] == null ? {} : asObject(obj['formatOptions'], 'formatOptions');
   const timestampOutputFormat = resolveTimestampOutputFormat(
     formatOptions['timestampOutputFormat'],
     formatOptions['useInt64Timestamp'],

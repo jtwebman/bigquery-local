@@ -507,7 +507,7 @@ export function resolveTimestampOutputFormat(
   timestampOutputFormat: unknown,
   useInt64Timestamp: unknown,
 ): TimestampOutputFormat {
-  if (timestampOutputFormat !== undefined) {
+  if (timestampOutputFormat != null) {
     if (!TIMESTAMP_OUTPUT_FORMATS.includes(timestampOutputFormat)) {
       throw BqError.invalid(
         `Invalid value for formatOptions.timestampOutputFormat: ${String(timestampOutputFormat)}`,
@@ -521,7 +521,7 @@ export function resolveTimestampOutputFormat(
   // The Python client sends the query-string boolean as `True`.
   const useInt64 =
     typeof useInt64Timestamp === 'string' ? useInt64Timestamp.toLowerCase() : useInt64Timestamp;
-  if (useInt64 === undefined || useInt64 === true || useInt64 === 'true') return 'INT64';
+  if (useInt64 == null || useInt64 === true || useInt64 === 'true') return 'INT64';
   if (useInt64 === false || useInt64 === 'false') return 'FLOAT64';
   throw BqError.invalid(
     `Invalid value for formatOptions.useInt64Timestamp: ${String(useInt64Timestamp)}`,
