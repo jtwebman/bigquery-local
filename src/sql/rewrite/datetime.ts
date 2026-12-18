@@ -175,55 +175,29 @@ function arityCtor(byArity: (args: string[]) => string | null): CallHandler {
   };
 }
 
-// DuckDB's strftime needs a constant format and knows no zone, so the zone
-// elements become marker characters there and bq_zone_marks fills them in.
-function formatTimestamp(fmt: string, ts: string, zone = "'UTC'"): string {
-  const z = zoneArg(zone);
-  const marked = replaceZoneElements(fmt, ['chr(1)', 'chr(2)', 'chr(3)']);
-  return `bq_zone_marks(strftime(bq_in_zone(${ts}, ${z}), ${marked}), ${ts}, ${z})`;
+// Format elements go to bq_format and bq_parse (src/sql/dateTimeFormat.ts).
+// bq_format takes epoch microseconds; a TIMESTAMP also takes its offset in
+// seconds from UTC in the zone it prints in.
+function formatTimestamp(fmt: string, ts: string, zone: string | undefined): string {
+  const us = `epoch_us(CAST(${ts} AS TIMESTAMPTZ))`;
+  const offset =
+    zone === undefined ? '0' : `(epoch_us(bq_in_zone(${ts}, ${zoneArg(zone)})) - ${us}) // 1000000`;
+  return `bq_format('TIMESTAMP', ${fmt}, ${us}, ${offset})`;
 }
 
-const ZONE_ELEMENTS = ['%Ez', '%z', '%Z'] as const;
+const format =
+  (kind: string, cast: (x: string) => string): CallHandler =>
+  (c) =>
+    rewriteTwoArg(c, (fmt, x) => `bq_format('${kind}', ${fmt}, epoch_us(${cast(x)}), 0)`);
 
-// chr(4) holds a literal %% out of the way.
-function replaceZoneElements(fmt: string, replacements: readonly string[]): string {
-  let out = `replace(${fmt}, '%%', chr(4))`;
-  ZONE_ELEMENTS.forEach((element, k) => {
-    out = `replace(${out}, '${element}', ${replacements[k]})`;
-  });
-  return `replace(${out}, chr(4), '%%')`;
-}
-
-// BigQuery prints a zone element in a DATE or DATETIME format as written.
-function formatZoneless(fmt: string, x: string): string {
-  return `strftime(${x}, ${replaceZoneElements(fmt, ["'%%Ez'", "'%%z'", "'%%Z'"])})`;
-}
-
-function literalZoneElements(fmt: string): string[] {
-  const literal = /^'([^'\\]*)'$/.exec(fmt)?.[1] ?? '';
-  return [...literal.matchAll(/%(%|Ez|z|Z)/g)].map((m) => `%${m[1]}`).filter((e) => e !== '%%');
-}
-
-function rejectZoneElements(fmt: string, type: string): string {
-  const element = literalZoneElements(fmt)[0];
-  if (element !== undefined) {
-    throw BqError.invalid(
-      `Invalid format: ${element} is not allowed for the ${type} type.`,
-      'query',
+const parse =
+  (kind: string): CallHandler =>
+  (c) =>
+    rewriteTwoArg(
+      c,
+      (fmt, s) =>
+        `CAST(bq_parse('${kind}', ${fmt}, ${s}) AS ${kind === 'DATETIME' ? 'TIMESTAMP' : kind})`,
     );
-  }
-  return fmt;
-}
-
-// %Z reads a zone name or an offset, with or without a UTC prefix. ICU takes
-// an offset with minutes only behind GMT.
-function parseZoneText(fmt: string, s: string): string {
-  if (!literalZoneElements(fmt).includes('%Z')) {
-    return s;
-  }
-  const prefixed = `regexp_replace(${s}, '(UTC|GMT)([+-]\\d)', 'GMT\\2', 'g')`;
-  return `regexp_replace(${prefixed}, '(^|\\s)([+-]\\d{1,2}(:?\\d\\d)?)(\\s|$)', '\\1GMT\\2\\4', 'g')`;
-}
 
 // DATETIME(timestamp, zone) and DATETIME(date, time) differ only in the type
 // of the second argument. DuckDB folds typeof() at bind time, and CASE runs
@@ -270,30 +244,22 @@ export const datetimeHandlers: ReadonlyArray<[string, CallHandler]> = [
       ts === undefined ? null : formatTimestamp(fmt ?? '', ts, zone),
     ),
   ],
-  ['FORMAT_DATE', (c) => rewriteTwoArg(c, formatZoneless)],
-  ['FORMAT_DATETIME', (c) => rewriteTwoArg(c, formatZoneless)],
+  ['FORMAT_DATE', format('DATE', (x) => `CAST(CAST(${x} AS DATE) AS TIMESTAMP)`)],
+  ['FORMAT_DATETIME', format('DATETIME', (x) => `CAST(${x} AS TIMESTAMP)`)],
+  ['FORMAT_TIME', format('TIME', (x) => `CAST(${x} AS TIME)`)],
   [
     'PARSE_TIMESTAMP',
-    arityCtor(([fmt, s, zone]) =>
-      s === undefined
-        ? null
-        : zone === undefined
-          ? `strptime(${parseZoneText(fmt ?? '', s)}, ${fmt})`
-          : `bq_from_zone(strptime(${parseZoneText(fmt ?? '', s)}, ${fmt}), ${zoneArg(zone)})`,
-    ),
+    arityCtor(([fmt, s, zone]) => {
+      if (s === undefined) return null;
+      const text = `bq_parse('TIMESTAMP', ${fmt}, ${s})`;
+      return zone === undefined
+        ? `CAST(${text} AS TIMESTAMPTZ)`
+        : `bq_from_zone(${text}, ${zoneArg(zone)})`;
+    }),
   ],
-  [
-    'PARSE_DATETIME',
-    (c) => rewriteTwoArg(c, (fmt, s) => `strptime(${s}, ${rejectZoneElements(fmt, 'DATETIME')})`),
-  ],
-  [
-    'PARSE_DATE',
-    (c) =>
-      rewriteTwoArg(
-        c,
-        (fmt, s) => `CAST(strptime(${s}, ${rejectZoneElements(fmt, 'DATE')}) AS DATE)`,
-      ),
-  ],
+  ['PARSE_DATETIME', parse('DATETIME')],
+  ['PARSE_DATE', parse('DATE')],
+  ['PARSE_TIME', parse('TIME')],
   ['GENERATE_DATE_ARRAY', (c) => rewriteGenerateArray(c, '::DATE', 'INTERVAL 1 DAY')],
   ['GENERATE_TIMESTAMP_ARRAY', (c) => rewriteGenerateArray(c, '')],
   [

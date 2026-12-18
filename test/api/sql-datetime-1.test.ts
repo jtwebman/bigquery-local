@@ -77,7 +77,7 @@ test('FORMAT_DATE renders a date per spec', async () => {
 
 test('PARSE_TIMESTAMP parses per spec', async () => {
   const v = await scalar("SELECT PARSE_TIMESTAMP('%Y-%m-%d', '2026-05-17') AS x");
-  assert.match(String(v), /^2026-05-17T00:00:00/);
+  assert.equal(v, String(BigInt(Date.UTC(2026, 4, 17)) * 1000n));
 });
 
 test('PARSE_DATE parses per spec', async () => {
