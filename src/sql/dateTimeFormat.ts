@@ -103,6 +103,8 @@ interface Moment {
   /** Offset from UTC in seconds, whole minutes. */
   offset: number;
   epochSeconds: bigint;
+  /** Whether the zone printed in is on daylight time, for glibc's %Z. */
+  dst?: () => boolean;
 }
 
 function moment(wallUs: bigint, offset: number): Moment {
@@ -422,10 +424,10 @@ function glibcText(t: Moment, c: string): string | null {
       return '\n';
     case 't':
       return '\t';
-    case 'z':
-      return formatOffset(t.offset, '');
+    // GoogleSQL hands glibc a struct tm without a zone, so glibc prints the
+    // server's own zone name, and Google servers run on Pacific time.
     case 'Z':
-      return zoneName(t.offset);
+      return t.dst?.() ? 'PDT' : 'PST';
     default:
       return null;
   }
@@ -455,6 +457,12 @@ function glibcElement(format: string, start: number, t: Moment): [string, number
     return [(upper ? text.toUpperCase() : text).padStart(width, fill ?? ' '), at + 1];
   }
   if (c === '%') return modifier === '' ? ['%', at + 1] : bad;
+  if (c === 'z' && modifier === '') {
+    // tm_gmtoff is 0 here too. Old glibc pads the sign and the number apart.
+    if (flags.includes('-')) return ['+0', at + 1];
+    const sign = '+'.padStart(width, fill === '0' ? '0' : ' ');
+    return [sign + pad(0, Math.max(4, width), fill ?? '0'), at + 1];
+  }
   const number = glibcNumber(t, c);
   if (number !== null) {
     const [value, digits, defaultFill] = number;
@@ -463,7 +471,9 @@ function glibcElement(format: string, start: number, t: Moment): [string, number
   }
   let text = glibcText(t, c);
   if (text === null) return bad;
-  if (flags.includes('#')) text = c === 'p' ? text.toLowerCase() : text.toUpperCase();
+  if (flags.includes('#')) {
+    text = c === 'p' || c === 'Z' ? text.toLowerCase() : text.toUpperCase();
+  }
   if (upper) text = text.toUpperCase();
   return [text.padStart(width, fill ?? ' '), at + 1];
 }
@@ -490,21 +500,39 @@ function strftime(format: string, t: Moment): string {
   return out;
 }
 
+// A zone is on daylight time when its offset is above the lower of its
+// January and July offsets that year.
+function isDst(zone: string, us: bigint): boolean {
+  try {
+    if (offsetZone(zone) !== null) return false;
+    const format = zoneFormat(zone);
+    const year = new Date(Number(us / 1000n)).getUTCFullYear();
+    const at = (month: number): number =>
+      offsetSecondsAt(format, BigInt(Date.UTC(year, month, 1)) * 1000n);
+    return offsetSecondsAt(format, us) > Math.min(at(0), at(6));
+  } catch {
+    return false;
+  }
+}
+
 /**
  * FORMAT_<kind>. `us` is days * 86400e6 for a DATE, microseconds since
  * midnight for a TIME, the wall time as epoch microseconds for a DATETIME and
- * the instant for a TIMESTAMP, which prints at `offsetSeconds` from UTC.
+ * the instant for a TIMESTAMP, which prints at `offsetSeconds` from UTC in
+ * `zone`.
  */
 export function formatDateTime(
   kind: DateTimeKind,
   format: string,
   us: bigint,
   offsetSeconds = 0,
+  zone = 'UTC',
 ): string {
   // Sub-minute offsets (local mean time before 1884) print truncated to the
   // minute, as GetNormalizedTimeZone does.
   const offset = offsetSeconds - (offsetSeconds % 60);
   const t = moment(us + BigInt(offset) * US_PER_SECOND, offset);
+  t.dst = () => isDst(zone, us);
   const expanded = expandZQJ(sanitize(format, FORMAT_ESCAPED[kind]), t, kind !== 'TIME');
   return strftime(expanded, t);
 }
@@ -892,7 +920,7 @@ function resolveDate(
 
   const isoYearElement = at(isoYearIdx);
   if (isoYearElement !== undefined) {
-    const [week, doy] = pick(isoWeekIdx, isoDoyIdx);
+    const [week, doy, wd] = pick(isoWeekIdx, isoDoyIdx);
     const raw =
       parser.int(
         isoYearElement.data,
@@ -901,17 +929,18 @@ function resolveDate(
         isoYearElement.fmt === 'G' ? 99999 : 99,
       )?.[0] ?? 0;
     const isoYear = isoYearElement.fmt === 'G' ? raw : raw + (raw <= 68 ? 2000 : 1900);
+    // The Monday of ISO week 1.
+    let days = daysFromCivil(isoYear, 1, 5) - 1;
+    days -= (weekday(days) + 6) % 7;
     const weekElement = at(week);
     if (weekElement !== undefined) {
       const isoWeekNumber = parser.int(weekElement.data, 2, 1, 53)?.[0] ?? 1;
       if (isoWeekNumber === 53 && daysInIsoYear(isoYear) < 371) {
         fail(`Invalid ISO week ${isoWeekNumber} specified for ISO year ${isoYear}`);
       }
-      return fail('ISO parse elements are not supported yet');
+      days += 7 * (isoWeekNumber - 1) + (wd >= 0 ? (parser.tm.wday + 6) % 7 : 0);
+      return valid(civilFromDays(days));
     }
-    // The Monday of ISO week 1.
-    let days = daysFromCivil(isoYear, 1, 5) - 1;
-    days -= (weekday(days) + 6) % 7;
     const doyElement = at(doy);
     if (doyElement?.value !== undefined) {
       if (doyElement.value > 364 && doyElement.value > daysInIsoYear(isoYear)) {
@@ -935,10 +964,10 @@ function resolveDate(
     if (weekElement.value < first || weekElement.value > last) {
       fail(`Week number ${weekElement.value} is invalid for year ${year}`);
     }
-    if (wd >= 0) fail('Weekday parse elements are not supported yet');
     const start = weekElement.fmt === 'U' ? 0 : 1;
     const jan1 = daysFromCivil(year, 1, 1);
     days = jan1 + ((start - weekday(jan1) + 7) % 7) + 7 * (weekElement.value - 1);
+    if (wd >= 0) days += (parser.tm.wday - start + 7) % 7;
     position = weekElement.position;
   } else if (doyElement?.value !== undefined) {
     if (doyElement.value === 366 && !isLeap(year)) {

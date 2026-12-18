@@ -14,7 +14,7 @@ Python / Go / Java / C# clients, dbt, and the `bq` CLI — exercised by a
 5-language conformance suite. The image is multi-arch (amd64 and arm64), and
 `PATCH` on datasets and tables actually changes state (some emulators skip that).
 
-> Status: v1.0.3, published to
+> Status: v1.0.4, published to
 > [Docker Hub](https://hub.docker.com/r/jtwebman/bigquery-local) and
 > [npm](https://www.npmjs.com/package/bigquery-local). See `BACKLOG.md` for
 > the roadmap.
@@ -389,7 +389,14 @@ and checked against its compliance tests. An element a type has no part for
 prints as written: `FORMAT_DATE('%H', ...)` gives `%H`, and `FORMAT_TIME` and
 `FORMAT_DATETIME` print the zone elements as written. `PARSE_*` rejects those
 elements and returns BigQuery's errors for bad input, such as `Failed to parse
-input string "2025-13-01"`. `SAFE.PARSE_*` returns NULL instead.
+input string "2025-13-01"`. `SAFE.PARSE_*` returns NULL instead. `PARSE_*`
+reads a week number with a weekday (`%Y %W %a`, `%G %V %u`). As in BigQuery, a
+zone element with a flag (`%#Z`, `%-z`) prints Pacific time (`pst`, `pdt`) and
+no offset (`+0`).
+
+Zone names come from Node's ICU time zone data, which can differ from
+BigQuery's for old dates and treats a miscased alias such as `us/pacific` as a
+valid name.
 
 ❌ The emulator accepts any (or no) credentials on purpose, so it does not
 enforce access control. The IAM and policy metadata endpoints may still land

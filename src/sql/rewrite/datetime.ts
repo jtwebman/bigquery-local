@@ -177,12 +177,12 @@ function arityCtor(byArity: (args: string[]) => string | null): CallHandler {
 
 // Format elements go to bq_format and bq_parse (src/sql/dateTimeFormat.ts).
 // bq_format takes epoch microseconds; a TIMESTAMP also takes its offset in
-// seconds from UTC in the zone it prints in.
+// seconds from UTC in the zone it prints in, and the zone.
 function formatTimestamp(fmt: string, ts: string, zone: string | undefined): string {
   const us = `epoch_us(CAST(${ts} AS TIMESTAMPTZ))`;
-  const offset =
-    zone === undefined ? '0' : `(epoch_us(bq_in_zone(${ts}, ${zoneArg(zone)})) - ${us}) // 1000000`;
-  return `bq_format('TIMESTAMP', ${fmt}, ${us}, ${offset})`;
+  if (zone === undefined) return `bq_format('TIMESTAMP', ${fmt}, ${us}, 0)`;
+  const offset = `(epoch_us(bq_in_zone(${ts}, ${zoneArg(zone)})) - ${us}) // 1000000`;
+  return `bq_format('TIMESTAMP', ${fmt}, ${us}, ${offset}, ${zone})`;
 }
 
 const format =

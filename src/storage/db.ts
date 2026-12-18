@@ -318,6 +318,18 @@ export async function createDb(config: DbConfig = {}): Promise<Db> {
         ),
     ],
     [
+      'bq_format',
+      [VARCHAR, VARCHAR, BIGINT, BIGINT, VARCHAR],
+      (args: unknown[]) =>
+        formatDateTime(
+          args[0] as DateTimeKind,
+          args[1] as string,
+          args[2] as bigint,
+          Number(args[3]),
+          args[4] as string,
+        ),
+    ],
+    [
       'bq_parse',
       [VARCHAR, VARCHAR, VARCHAR],
       (args: unknown[]) =>

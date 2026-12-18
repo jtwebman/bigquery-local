@@ -113,9 +113,8 @@ test('parseDateTime reads O, ISO, week and day of year elements', () => {
       'error: ISO Year 2014 has 364 days, but the specified day of year was 365',
     ],
     ['%G %V', '2014 53', 'error: Invalid ISO week 53 specified for ISO year 2014'],
-    ['%g %V %u', '15 10 1', 'error: ISO parse elements are not supported yet'],
+    ['%g %V', '15 10', '2015-03-02 00:00:00.000000'],
     ['%Y %U', '1970 53', 'error: Week number 53 is invalid for year 1970'],
-    ['%Y %W %a', '2015 10 Mon', 'error: Weekday parse elements are not supported yet'],
     [
       '%j %m %d',
       '60 02 30',
