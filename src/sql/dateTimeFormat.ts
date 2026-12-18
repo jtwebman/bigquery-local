@@ -777,7 +777,11 @@ function offsetZone(zone: string): number | null {
 
 // absl looks a zone name up by exact case; Intl ignores case and returns the
 // canonical name.
+const zoneFormats = new Map<string, Intl.DateTimeFormat>();
+
 function zoneFormat(zone: string): Intl.DateTimeFormat {
+  const known = zoneFormats.get(zone);
+  if (known !== undefined) return known;
   if (zone === '') fail('Invalid empty time zone');
   let resolved: string;
   let format: Intl.DateTimeFormat;
@@ -790,6 +794,7 @@ function zoneFormat(zone: string): Intl.DateTimeFormat {
   if (resolved !== zone && resolved.toLowerCase() === zone.toLowerCase()) {
     fail(`Invalid time zone: ${zone}`);
   }
+  zoneFormats.set(zone, format);
   return format;
 }
 
