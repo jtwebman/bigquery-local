@@ -202,19 +202,25 @@ async function runExecuteImmediate(
     else namedUsing.set(clause.name.toLowerCase(), val);
   }
 
-  // `@name` placeholders flow through translate()'s paramOrder; positional `?`
-  // we substitute ourselves with `$N`.
-  const { sql: translatedSql, paramOrder } = translate(sqlText, { project });
-  const { sql: withPositional, positionalCount } = replaceQuestionMarks(translatedSql, paramOrder);
+  // Each `?` becomes a named parameter before translation, so a rewrite that
+  // repeats an argument repeats one placeholder, not a new one.
+  const { sql: named, positionalCount } = nameQuestionMarks(sqlText);
+  const { sql: translatedSql, paramOrder } = translate(named, { project });
   if (positionalCount !== positionalUsing.length) {
     throw BqError.invalid(
       `EXECUTE IMMEDIATE: dynamic SQL has ${positionalCount} positional placeholder(s) but USING supplied ${positionalUsing.length}.`,
       'query',
     );
   }
-  // Named placeholders fill paramOrder slots; positional slots come after.
   const values: unknown[] = [];
   for (const name of paramOrder) {
+    const positional = name.startsWith(POSITIONAL_PREFIX)
+      ? Number(name.slice(POSITIONAL_PREFIX.length))
+      : null;
+    if (positional !== null) {
+      values.push(positionalUsing[positional]);
+      continue;
+    }
     const v = namedUsing.get(name.toLowerCase());
     if (v === undefined) {
       throw BqError.invalid(
@@ -224,11 +230,10 @@ async function runExecuteImmediate(
     }
     values.push(v);
   }
-  for (const v of positionalUsing) values.push(v);
 
   let result: Awaited<ReturnType<Db['queryWithSchema']>>;
   try {
-    result = await db.queryWithSchema(withPositional, values);
+    result = await db.queryWithSchema(translatedSql, values);
   } catch (err) {
     throw BqError.invalid(
       err instanceof Error ? err.message : 'EXECUTE IMMEDIATE execution failed.',
@@ -258,25 +263,17 @@ async function runExecuteImmediate(
   return undefined;
 }
 
-/** Replace each `?` with `$N`, continuing past existing params. Tokenizes so
- *  `?` inside string literals and comments is skipped. */
-function replaceQuestionMarks(
-  sql: string,
-  existingParamOrder: readonly string[],
-): { sql: string; positionalCount: number } {
-  const tokens = tokenize(sql);
-  const parts: string[] = [];
-  let nextIdx = existingParamOrder.length + 1;
+const POSITIONAL_PREFIX = '__positional_';
+
+/** Replace the Nth `?` with `@__positional_N`. Tokenizes so `?` inside string
+ *  literals and comments is skipped. */
+function nameQuestionMarks(sql: string): { sql: string; positionalCount: number } {
   let positionalCount = 0;
-  for (const tok of tokens) {
-    if (tok.kind === 'operator' && tok.value === '?') {
-      parts.push(`$${nextIdx}`);
-      nextIdx += 1;
-      positionalCount += 1;
-    } else {
-      parts.push(tok.value);
-    }
-  }
+  const parts = tokenize(sql).map((tok) => {
+    if (tok.kind !== 'operator' || tok.value !== '?') return tok.value;
+    positionalCount += 1;
+    return `@${POSITIONAL_PREFIX}${positionalCount - 1}`;
+  });
   return { sql: parts.join(''), positionalCount };
 }
 

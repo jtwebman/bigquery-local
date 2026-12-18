@@ -165,6 +165,16 @@ test('EXECUTE IMMEDIATE USING with positional `?` placeholders', async () => {
   assert.equal(v, '15');
 });
 
+test('a `?` placeholder the translation repeats still takes one USING value', async () => {
+  const v = await scalar(`
+    DECLARE result STRING;
+    EXECUTE IMMEDIATE "SELECT FORMAT_TIMESTAMP('%H:%M', TIMESTAMP_TRUNC(?, HOUR, ?), ?)"
+      INTO result USING '2026-01-15 03:40:00+00', 'Asia/Kolkata', 'Asia/Kolkata';
+    SELECT result;
+  `);
+  assert.equal(v, '09:00');
+});
+
 test('USING values come from caller-scope expressions', async () => {
   const v = await scalar(`
     DECLARE base INT64 DEFAULT 100;
