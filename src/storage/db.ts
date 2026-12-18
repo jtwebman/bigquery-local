@@ -236,7 +236,7 @@ export async function createDb(config: DbConfig = {}): Promise<Db> {
     // A zone written in the value itself wins over the argument.
     `bq_from_zone(dt, z) AS CASE
       WHEN regexp_matches(CAST(dt AS VARCHAR),
-        '\\d:\\d\\d(:\\d\\d(\\.\\d*)?)?(\\s*([zZ]|[+-]\\d{1,2}(:?\\d\\d)?)|\\s+[A-Za-z_]+(/[A-Za-z_+-]+)+)$')
+        '\\d:\\d\\d(:\\d\\d(\\.\\d*)?)?(\\s*([zZ]|[+-]\\d{1,2}(:?\\d\\d)?)|\\s+[A-Za-z][A-Za-z0-9_/+-]*)$')
         THEN CAST(dt AS TIMESTAMPTZ)
       ELSE timezone(bq_tz(z), CAST(dt AS TIMESTAMP)) END`,
     `bq_offset_text(s, sep) AS printf('%s%02d%s%02d',

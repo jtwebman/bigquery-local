@@ -238,3 +238,16 @@ test('WEEK truncation starts on Sunday, or on the day WEEK(<day>) names', async 
     /^2026-01-11T00:00:00/,
   );
 });
+
+test('a zone name in the string with no slash still wins over the zone argument', async () => {
+  assert.equal(await utc(`TIMESTAMP('2026-01-14 19:30:00 UTC', ${LA})`), '2026-01-14 19:30:00');
+});
+
+test('TIMESTAMP_TRUNC to the hour in a zone keeps the repeated DST hour', async () => {
+  // 08:30 UTC on 2026-11-01 is 01:30 PST, the second 01:00 hour in Los Angeles.
+  assert.equal(
+    await utc(`TIMESTAMP_TRUNC(TIMESTAMP '2026-11-01 08:30:00+00', HOUR, ${LA})`),
+    '2026-11-01 08:00:00',
+  );
+  assert.equal(await utc(`TIMESTAMP_TRUNC(${TS}, HOUR, 'Asia/Kolkata')`), '2026-01-15 03:30:00');
+});

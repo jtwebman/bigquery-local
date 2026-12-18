@@ -112,6 +112,8 @@ const WEEK_START_SHIFT: Readonly<Record<string, number>> = {
   tuesday: 6,
 };
 
+const SUB_DAY_UNITS = new Set(['hour', 'minute', 'second', 'millisecond', 'microsecond']);
+
 function truncSql(part: string, x: string): string {
   const unit = part.replace(/\s+/g, '').toLowerCase();
   const week = /^week(?:\((\w+)\))?$/.exec(unit);
@@ -142,7 +144,15 @@ function trunc(wrap: (sql: string) => string): CallHandler {
       out.push(wrap(truncSql(part, x)));
     } else {
       const zone = zoneArg(tr(comma2 + 1, close).trim());
-      out.push(`bq_from_zone(${truncSql(part, `bq_in_zone(${x}, ${zone})`)}, ${zone})`);
+      const local = `bq_in_zone(${x}, ${zone})`;
+      const truncated = truncSql(part, local);
+      // Below a day, subtract what truncation cut from the wall time, so an
+      // hour repeated by a DST change keeps its own offset.
+      out.push(
+        SUB_DAY_UNITS.has(part.replace(/\s+/g, '').toLowerCase())
+          ? `(CAST(${x} AS TIMESTAMPTZ) - (${local} - ${truncated}))`
+          : `bq_from_zone(${truncated}, ${zone})`,
+      );
     }
     return close + 1;
   };
