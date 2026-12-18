@@ -23,8 +23,14 @@ import { join } from 'node:path';
 import { writeGcsObject } from '../storage/gcs.ts';
 import type { Db } from '../storage/db.ts';
 import { getTable } from '../storage/meta.ts';
-import { qualifiedTableName } from '../routes/tables.ts';
-import { type BqField, bqSelectExpression } from '../storage/types.ts';
+import { qualifiedTableName, quoteIdent } from '../routes/tables.ts';
+import {
+  type BqField,
+  bqSelectExpression,
+  epochMicrosToDatetime,
+  microsToTimestampText,
+  timeToWire,
+} from '../storage/types.ts';
 import { BqError } from '../util/errors.ts';
 
 export type ExtractDestinationFormat = 'CSV' | 'NEWLINE_DELIMITED_JSON' | 'PARQUET';
@@ -96,7 +102,9 @@ async function extractTextFormat(
       'configuration.extract.sourceTable',
     );
   }
-  const projection = schema.map((f) => bqSelectExpression(f.name, f)).join(', ');
+  const projection = schema
+    .map((f) => `${bqSelectExpression(f.name, f)} AS ${quoteIdent(f.name)}`)
+    .join(', ');
   const rows = await db.query<Record<string, unknown>>(
     `SELECT ${projection} FROM ${qualifiedTableName(config.project, config.datasetId, config.tableId)}`,
   );
@@ -131,7 +139,7 @@ function encodeCsv(
     out.push(schema.map((f) => csvField(f.name, delim)).join(delim));
   }
   for (const row of rows) {
-    out.push(schema.map((f) => csvField(stringifyValue(row[f.name]), delim)).join(delim));
+    out.push(schema.map((f) => csvField(stringifyValue(row[f.name], f), delim)).join(delim));
   }
   return `${out.join('\n')}\n`;
 }
@@ -144,13 +152,13 @@ function csvField(value: string, delim: string): string {
   return value;
 }
 
-function stringifyValue(value: unknown): string {
-  if (value === null || value === undefined) return '';
-  if (typeof value === 'string') return value;
-  if (typeof value === 'bigint') return value.toString(10);
-  if (value instanceof Date) return value.toISOString();
-  if (typeof value === 'object') return JSON.stringify(value);
-  return String(value);
+function stringifyValue(value: unknown, field: BqField): string {
+  const out = exportValue(value, field);
+  if (out === null) return '';
+  if (typeof out === 'string') return out;
+  if (out instanceof Date) return out.toISOString();
+  if (typeof out === 'object') return JSON.stringify(out);
+  return String(out);
 }
 
 function encodeNdjson(
@@ -160,17 +168,32 @@ function encodeNdjson(
   const lines = rows.map((row) => {
     const out: Record<string, unknown> = {};
     for (const f of schema) {
-      const value = row[f.name];
-      out[f.name] = jsonifyValue(value);
+      out[f.name] = exportValue(row[f.name], f);
     }
     return JSON.stringify(out);
   });
   return `${lines.join('\n')}\n`;
 }
 
-function jsonifyValue(value: unknown): unknown {
+/** A DuckDB value as JSON-safe export text. INT64, TIMESTAMP, DATETIME and
+ *  TIME read back as bigints, so the field type picks the format. */
+function exportValue(value: unknown, field: BqField): unknown {
   if (value === null || value === undefined) return null;
-  if (typeof value === 'bigint') return value.toString(10);
+  if (field.mode === 'REPEATED' && Array.isArray(value)) {
+    const item: BqField = { ...field, mode: 'NULLABLE' };
+    return value.map((v) => exportValue(v, item));
+  }
+  if (field.type === 'STRUCT' && field.fields !== undefined && typeof value === 'object') {
+    const obj = value as Record<string, unknown>;
+    return Object.fromEntries(field.fields.map((f) => [f.name, exportValue(obj[f.name], f)]));
+  }
+  if (typeof value === 'bigint') {
+    if (field.type === 'TIMESTAMP') return microsToTimestampText(value);
+    if (field.type === 'DATETIME') return epochMicrosToDatetime(value);
+    if (field.type === 'TIME') return timeToWire(value);
+    return value.toString(10);
+  }
+  if (value instanceof Date && field.type === 'DATE') return value.toISOString().slice(0, 10);
   if (value instanceof Date) return value.toISOString();
   return value;
 }

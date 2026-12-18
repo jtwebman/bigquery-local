@@ -142,11 +142,22 @@ test('convertField TIME — proto int micros → HH:MM:SS[.SSSSSS]', () => {
   assert.equal(convertField('43200123456', { name: 't', type: 'TIME' }), '12:00:00.123456');
 });
 
-test('convertField TIMESTAMP / DATETIME — proto int µs round-trip as string', () => {
+test('convertField TIMESTAMP — proto int µs becomes timestamp text with all six digits', () => {
   assert.equal(
-    convertField('1704164645000000', { name: 'ts', type: 'TIMESTAMP' }),
-    '1704164645000000',
+    convertField('1704164645123456', { name: 'ts', type: 'TIMESTAMP' }),
+    '2024-01-02T03:04:05.123456Z',
   );
+  assert.equal(
+    convertField('-1', { name: 'ts', type: 'TIMESTAMP' }),
+    '1969-12-31T23:59:59.999999Z',
+  );
+  assert.equal(
+    convertField('2024-01-02 03:04:05.123456 UTC', { name: 'ts', type: 'TIMESTAMP' }),
+    '2024-01-02 03:04:05.123456 UTC',
+  );
+});
+
+test('convertField DATETIME — proto value passes through as a string', () => {
   assert.equal(
     convertField('1704164645000000', { name: 'dt', type: 'DATETIME' }),
     '1704164645000000',

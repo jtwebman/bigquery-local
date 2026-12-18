@@ -613,12 +613,6 @@ test('duckValueToBq: REPEATED STRUCT wraps each cell as {"v": {"f": [...]}}', ()
   ]);
 });
 
-test('duckValueToBq: TIMESTAMP from a Date renders microseconds-since-epoch', () => {
-  const field: BqField = { name: 't', type: 'TIMESTAMP' };
-  const date = new Date(Date.UTC(2026, 4, 17, 10, 30, 0));
-  assert.equal(duckValueToBq(date, field), String(BigInt(date.getTime()) * 1000n));
-});
-
 test('duckValueToBq: TIMESTAMP accepts bigint (DuckDB epoch_us) and number (epoch_ms)', () => {
   const field: BqField = { name: 't', type: 'TIMESTAMP' };
   // bigint path: already microseconds, passed through.
@@ -632,16 +626,16 @@ test('duckValueToBq: TIMESTAMP with a string falls back to String() coercion', (
   assert.equal(duckValueToBq('2026-05-17T10:30:00Z', field), '2026-05-17T10:30:00Z');
 });
 
-test('duckValueToBq: DATETIME from a Date drops trailing zeros + Z (matches BQ wire format)', () => {
+test('duckValueToBq: DATETIME from epoch micros drops trailing zeros and has no Z', () => {
   const field: BqField = { name: 'dt', type: 'DATETIME' };
-  const date = new Date(Date.UTC(2026, 4, 17, 12, 34, 56));
-  assert.equal(duckValueToBq(date, field), '2026-05-17T12:34:56');
+  assert.equal(duckValueToBq(1779021296000000n, field), '2026-05-17T12:34:56');
+  assert.equal(duckValueToBq(1779021296789000n, field), '2026-05-17T12:34:56.789');
 });
 
-test('duckValueToBq: DATETIME from a Date keeps non-zero fractional seconds', () => {
+test('duckValueToBq: DATETIME from epoch micros keeps all six fraction digits', () => {
   const field: BqField = { name: 'dt', type: 'DATETIME' };
-  const date = new Date(Date.UTC(2026, 4, 17, 12, 34, 56, 789));
-  assert.equal(duckValueToBq(date, field), '2026-05-17T12:34:56.789');
+  assert.equal(duckValueToBq(1779021296123456n, field), '2026-05-17T12:34:56.123456');
+  assert.equal(duckValueToBq(-1n, field), '1969-12-31T23:59:59.999999');
 });
 
 test('duckValueToBq: DATETIME with a string passes through verbatim', () => {

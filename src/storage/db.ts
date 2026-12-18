@@ -21,14 +21,24 @@ import {
   DuckDBInstance,
   DuckDBListType,
   DuckDBScalarFunction,
+  DuckDBTimestampTZValue,
+  DuckDBTimestampValue,
   FLOAT,
   INTEGER,
+  JSDuckDBValueConverter,
   TIME,
   TIMESTAMP,
   TIMESTAMPTZ,
   VARCHAR,
 } from '@duckdb/node-api';
-import type { DuckDBPreparedStatement, DuckDBType, DuckDBValue } from '@duckdb/node-api';
+import type {
+  DuckDBPreparedStatement,
+  DuckDBResultReader,
+  DuckDBType,
+  DuckDBValue,
+  DuckDBValueConverter,
+  JS,
+} from '@duckdb/node-api';
 
 export interface DbConfig {
   /** File path, or `:memory:` (the default) for a transient in-memory database. */
@@ -84,6 +94,17 @@ export interface QueryResult {
 export interface PreparedStatement {
   exec(params?: readonly unknown[]): Promise<void>;
   all<Row = Record<string, unknown>>(params?: readonly unknown[]): Promise<readonly Row[]>;
+}
+
+// TIMESTAMP and TIMESTAMPTZ read back as bigint epoch microseconds. The stock
+// JS converter returns a Date, which drops everything below a millisecond.
+const toJs: DuckDBValueConverter<JS> = (value, type, converter) =>
+  value instanceof DuckDBTimestampValue || value instanceof DuckDBTimestampTZValue
+    ? value.micros
+    : JSDuckDBValueConverter(value, type, converter);
+
+function rowObjects(reader: DuckDBResultReader): readonly Record<string, unknown>[] {
+  return reader.convertRowObjects(toJs) as readonly Record<string, unknown>[];
 }
 
 // DuckDB type id for the spatial extension's GEOMETRY type (backs GEOGRAPHY).
@@ -265,10 +286,7 @@ export async function createDb(config: DbConfig = {}): Promise<Db> {
         values === undefined
           ? await connection.runAndReadAll(sql)
           : await connection.runAndReadAll(sql, values);
-      // `getRowObjectsJS()` returns plain JS-typed values (number, bigint,
-      // boolean, Date, string, Uint8Array, …); callers narrow via the Row
-      // generic parameter.
-      return reader.getRowObjectsJS() as readonly Record<string, unknown>[] as never;
+      return rowObjects(reader) as never;
     },
     async queryWithSchema(sql, params): Promise<QueryResult> {
       ensureOpen();
@@ -309,11 +327,11 @@ export async function createDb(config: DbConfig = {}): Promise<Db> {
         return {
           columnNames: wrapped.columnNames(),
           columnTypes: wrappedTypes.map((t, i) => (geoFlags[i] ? 'GEOMETRY' : t)),
-          rows: wrapped.getRowObjectsJS() as readonly Record<string, unknown>[],
+          rows: rowObjects(wrapped),
         };
       }
       const columnTypes = reader.columnTypes().map((t) => t.toString());
-      const rows = reader.getRowObjectsJS() as readonly Record<string, unknown>[];
+      const rows = rowObjects(reader);
       return { columnNames, columnTypes, rows };
     },
     prepare(sql) {
@@ -330,7 +348,7 @@ export async function createDb(config: DbConfig = {}): Promise<Db> {
           const values = asDuckValues(params);
           if (values !== undefined) stmt.bind(values);
           const reader = await stmt.runAndReadAll();
-          return reader.getRowObjectsJS() as readonly Record<string, unknown>[] as never;
+          return rowObjects(reader) as never;
         },
       };
     },

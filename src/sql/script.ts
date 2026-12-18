@@ -13,7 +13,15 @@
 
 import type { Db } from '../storage/db.ts';
 import { getRoutine } from '../storage/meta.ts';
-import { type BqField, type BqType, duckTypeToBq, normalizeBqType } from '../storage/types.ts';
+import {
+  type BqField,
+  type BqType,
+  duckTypeToBq,
+  epochMicrosToDatetime,
+  microsToTimestampText,
+  normalizeBqType,
+  timeToWire,
+} from '../storage/types.ts';
 import { BqError } from '../util/errors.ts';
 import { type Token, tokenize } from './tokenize.ts';
 import { translate } from './translate.ts';
@@ -767,9 +775,12 @@ const TOP_LEVEL_NON_SELECT_KEYWORDS = new Set([
 /** DuckDB-Node can't bind JS Date objects for DATE/TIMESTAMP columns — they
  *  must be strings with an explicit cast in SQL (see `placeholderCast`). */
 function prepareBindValue(value: unknown, bqType: BqType): unknown {
-  if (value instanceof Date) {
-    if (bqType === 'DATE') return value.toISOString().slice(0, 10);
-    if (bqType === 'TIMESTAMP' || bqType === 'DATETIME') return value.toISOString();
+  if (value instanceof Date && bqType === 'DATE') return value.toISOString().slice(0, 10);
+  // TIMESTAMP, DATETIME and TIME read back as bigint micros.
+  if (typeof value === 'bigint') {
+    if (bqType === 'TIMESTAMP') return microsToTimestampText(value);
+    if (bqType === 'DATETIME') return epochMicrosToDatetime(value);
+    if (bqType === 'TIME') return timeToWire(value);
   }
   return value;
 }

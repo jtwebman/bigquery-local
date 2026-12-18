@@ -280,9 +280,10 @@ function bqValueToDuckLeaf(value: unknown, field: BqField): unknown {
     case 'DATE':
     case 'TIME':
     case 'DATETIME':
-    case 'TIMESTAMP':
       // Bind as string; DuckDB casts in SQL.
       return String(value);
+    case 'TIMESTAMP':
+      return timestampBindText(value);
     case 'BYTES':
       // Already base64; SQL wraps with from_base64().
       return String(value);
@@ -345,9 +346,10 @@ function structuredEncodeForJson(value: unknown, field: BqField): unknown {
     case 'DATE':
     case 'TIME':
     case 'DATETIME':
-    case 'TIMESTAMP':
     case 'BYTES':
       return String(value);
+    case 'TIMESTAMP':
+      return timestampBindText(value);
     case 'INT64':
       // JSON has no bigint; keep as decimal string.
       return typeof value === 'bigint' ? value.toString(10) : String(value);
@@ -475,9 +477,6 @@ function floatToWire(value: unknown): string {
 /** Microseconds-since-epoch as a decimal Int64Value string (the form BQ
  *  emits when `useInt64Timestamp=true`). */
 function timestampToWireMicros(value: unknown): string {
-  if (value instanceof Date) {
-    return String(BigInt(value.getTime()) * 1000n);
-  }
   if (typeof value === 'bigint') return value.toString(10);
   if (typeof value === 'number') return String(BigInt(value) * 1000n);
   return String(value);
@@ -569,13 +568,42 @@ function formatCellValue(value: unknown, field: BqField, format: TimestampOutput
   return format === 'ISO8601_STRING' ? microsToIso(micros) : microsToFloatSeconds(micros);
 }
 
+/** Epoch micros as `YYYY-MM-DDTHH:MM:SS` plus the six fraction digits. */
+function splitMicros(micros: bigint): { readonly seconds: string; readonly fraction: string } {
+  const remainder = ((micros % 1_000_000n) + 1_000_000n) % 1_000_000n;
+  const wholeSeconds = (micros - remainder) / 1_000_000n;
+  return {
+    seconds: new Date(Number(wholeSeconds) * 1000).toISOString().slice(0, 19),
+    fraction: String(remainder).padStart(6, '0'),
+  };
+}
+
 /** `YYYY-MM-DDTHH:MM:SS.FFFFFFFFFFFFZ`: BigQuery's documented ISO8601_STRING
  *  form, 12 fraction digits (picoseconds), the last 6 always 0 here. */
 function microsToIso(micros: bigint): string {
-  const ms = micros >= 0n ? micros / 1000n : -((-micros + 999n) / 1000n);
-  const subMs = micros - ms * 1000n;
-  const iso = new Date(Number(ms)).toISOString();
-  return `${iso.slice(0, -1)}${String(subMs).padStart(3, '0')}000000Z`;
+  const { seconds, fraction } = splitMicros(micros);
+  return `${seconds}.${fraction}000000Z`;
+}
+
+/** `YYYY-MM-DDTHH:MM:SS.ffffffZ`, which DuckDB casts to TIMESTAMPTZ exactly. */
+export function microsToTimestampText(micros: bigint): string {
+  const { seconds, fraction } = splitMicros(micros);
+  return `${seconds}.${fraction}Z`;
+}
+
+const EPOCH_SECONDS = /^(-?)(\d+)(?:\.(\d*))?$/;
+
+/** A TIMESTAMP insert value as text DuckDB casts to TIMESTAMPTZ. insertAll and
+ *  load jobs also take seconds since the epoch, as a number or a string. */
+function timestampBindText(value: unknown): string {
+  const text = String(value).trim();
+  const m = EPOCH_SECONDS.exec(text);
+  if (m === null) return text;
+  // A JS number prints the shortest decimal that round-trips, so a value sent
+  // with six fraction digits comes back with the same six.
+  const micros =
+    BigInt(m[2] as string) * 1_000_000n + BigInt((m[3] ?? '').padEnd(6, '0').slice(0, 6));
+  return microsToTimestampText(m[1] === '-' ? -micros : micros);
 }
 
 /** Seconds since epoch as a decimal string, e.g. `1777629600.123456`. */
@@ -589,17 +617,11 @@ function microsToFloatSeconds(micros: bigint): string {
 }
 
 function datetimeToWire(value: unknown): string {
-  if (value instanceof Date) {
-    // BQ canonical: no Z, no trailing-zero fraction.
-    return value
-      .toISOString()
-      .replace(/\.0+Z$/, '')
-      .replace(/Z$/, '');
-  }
+  if (typeof value === 'bigint') return epochMicrosToDatetime(value);
   return String(value);
 }
 
-function timeToWire(value: unknown): string {
+export function timeToWire(value: unknown): string {
   if (value instanceof Date) {
     // DuckDB sometimes returns TIME as a Date pinned to the Unix epoch.
     return value.toISOString().slice(11, 23);
@@ -752,20 +774,11 @@ function timestampToEpochMicros(literal: string): bigint {
   return baseMs * 1000n + fracUs;
 }
 
-function epochMicrosToDatetime(us: bigint): string {
-  const ms = Number(us / 1000n);
-  const remainderUs = us - BigInt(ms) * 1000n;
-  const d = new Date(ms);
-  const yyyy = String(d.getUTCFullYear()).padStart(4, '0');
-  const mm = String(d.getUTCMonth() + 1).padStart(2, '0');
-  const dd = String(d.getUTCDate()).padStart(2, '0');
-  const hh = String(d.getUTCHours()).padStart(2, '0');
-  const mi = String(d.getUTCMinutes()).padStart(2, '0');
-  const ss = String(d.getUTCSeconds()).padStart(2, '0');
-  const baseMs = d.getUTCMilliseconds();
-  const totalUs = baseMs * 1000 + Number(remainderUs);
-  const fracStr = totalUs === 0 ? '' : `.${String(totalUs).padStart(6, '0').replace(/0+$/, '')}`;
-  return `${yyyy}-${mm}-${dd}T${hh}:${mi}:${ss}${fracStr}`;
+/** BQ canonical DATETIME: no zone, fraction without trailing zeros. */
+export function epochMicrosToDatetime(us: bigint): string {
+  const { seconds, fraction } = splitMicros(us);
+  const trimmed = fraction.replace(/0+$/, '');
+  return trimmed === '' ? seconds : `${seconds}.${trimmed}`;
 }
 
 function epochMicrosToTimestampWire(us: bigint): string {

@@ -17,7 +17,7 @@
 
 import protobuf from 'protobufjs';
 
-import type { BqField, BqType } from '../storage/types.ts';
+import { type BqField, type BqType, microsToTimestampText } from '../storage/types.ts';
 
 /**
  * FieldDescriptorProto.Type → protobufjs type-name. The proto enum
@@ -167,9 +167,12 @@ function protoToBqValue(value: unknown, field: BqField): unknown {
       // BQ Storage Write encodes NUMERIC as a proto string (or bytes
       // with decimal encoding — we accept either).
       return typeof value === 'string' ? value : String(value);
-    case 'TIMESTAMP':
+    case 'TIMESTAMP': {
+      // proto int64 µs since epoch; a string field carries timestamp text.
+      const text = String(value);
+      return /^-?\d+$/.test(text) ? microsToTimestampText(BigInt(text)) : text;
+    }
     case 'DATETIME':
-      // proto int64 µs since epoch → BQ wire micros-as-decimal-string.
       return typeof value === 'string' ? value : String(value);
     case 'DATE': {
       // proto int32 days since epoch → BQ wire `YYYY-MM-DD` string.
