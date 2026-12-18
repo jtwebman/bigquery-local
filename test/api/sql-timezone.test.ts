@@ -1,0 +1,182 @@
+/**
+ * Functions that take a time zone argument. The instant 2026-01-15 03:30 UTC
+ * is 2026-01-14 19:30 in Los Angeles (UTC-8 in January) and 09:00 in India
+ * (UTC+05:30).
+ */
+
+import { strict as assert } from 'node:assert';
+import { after, before, test } from 'node:test';
+
+import { createQueriesRoutes } from '../../src/routes/queries.ts';
+import { createDb } from '../../src/storage/db.ts';
+import type { Db } from '../../src/storage/db.ts';
+import { ensureMetaSchema } from '../../src/storage/meta.ts';
+import { createRouterServer as createServer } from '../../src/server.ts';
+import type { Server } from '../../src/types.ts';
+import { unwrapV } from '../helpers/wire.ts';
+
+let db: Db;
+let server: Server;
+const PROJECT = 'sql-timezone';
+const TS = "TIMESTAMP '2026-01-15 03:30:00+00'";
+const LA = "'America/Los_Angeles'";
+const UTC_FMT = "'%Y-%m-%d %H:%M:%S'";
+
+before(async () => {
+  db = await createDb();
+  await ensureMetaSchema(db);
+  server = createServer({ routes: [...createQueriesRoutes(db)] });
+  await server.listen(0);
+});
+
+after(async () => {
+  await server.close();
+  await db.close();
+});
+
+async function run(query: string): Promise<{ status: number; body: unknown }> {
+  const res = await fetch(`${server.url}/projects/${PROJECT}/queries`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ query }),
+  });
+  return { status: res.status, body: await res.json() };
+}
+
+async function scalar(query: string): Promise<unknown> {
+  const { status, body } = await run(query);
+  assert.equal(status, 200, JSON.stringify(body));
+  const rows = (body as { rows: Array<{ f: Array<{ v: unknown }> }> }).rows;
+  return unwrapV(rows[0]?.f[0]?.v);
+}
+
+// Reads a TIMESTAMP back as its UTC wall time.
+function utc(timestampSql: string): Promise<unknown> {
+  return scalar(`SELECT FORMAT_TIMESTAMP(${UTC_FMT}, ${timestampSql}) AS x`);
+}
+
+test('FORMAT_TIMESTAMP renders the instant in a named zone', async () => {
+  assert.equal(
+    await scalar(`SELECT FORMAT_TIMESTAMP('%Y-%m-%d %H:%M', ${TS}, ${LA}) AS x`),
+    '2026-01-14 19:30',
+  );
+});
+
+test('FORMAT_TIMESTAMP takes an offset zone', async () => {
+  assert.equal(
+    await scalar(`SELECT FORMAT_TIMESTAMP('%Y-%m-%d %H:%M', ${TS}, '+05:30') AS x`),
+    '2026-01-15 09:00',
+  );
+  assert.equal(await scalar(`SELECT FORMAT_TIMESTAMP('%H:%M', ${TS}, '-8') AS x`), '19:30');
+});
+
+test('FORMAT_TIMESTAMP %z and %Ez print the offset of the zone', async () => {
+  assert.equal(
+    await scalar(`SELECT FORMAT_TIMESTAMP('%H:%M %z %Ez', ${TS}, ${LA}) AS x`),
+    '19:30 -0800 -08:00',
+  );
+  assert.equal(
+    await scalar(`SELECT FORMAT_TIMESTAMP('%z %Ez', ${TS}, '+05:30') AS x`),
+    '+0530 +05:30',
+  );
+  assert.equal(await scalar(`SELECT FORMAT_TIMESTAMP('%z', ${TS}) AS x`), '+0000');
+});
+
+test('FORMAT_TIMESTAMP reads the zone from a column', async () => {
+  assert.equal(
+    await scalar(
+      `SELECT FORMAT_TIMESTAMP('%H:%M', ${TS}, z) AS x FROM (SELECT '+05:30' AS z) AS t`,
+    ),
+    '09:00',
+  );
+});
+
+test('DATETIME(timestamp, zone) is the wall time in that zone', async () => {
+  assert.match(String(await scalar(`SELECT DATETIME(${TS}, ${LA}) AS x`)), /^2026-01-14T19:30:00/);
+});
+
+test('DATETIME(date, time) joins the two', async () => {
+  assert.match(
+    String(await scalar("SELECT DATETIME(DATE '2026-01-15', TIME '10:20:30') AS x")),
+    /^2026-01-15T10:20:30/,
+  );
+});
+
+test('DATE(timestamp, zone) is the calendar date in that zone', async () => {
+  assert.equal(await scalar(`SELECT DATE(${TS}, ${LA}) AS x`), '2026-01-14');
+});
+
+test('TIME(timestamp, zone) is the clock time in that zone', async () => {
+  assert.equal(await scalar(`SELECT TIME(${TS}, ${LA}) AS x`), '19:30:00');
+});
+
+test('TIMESTAMP(string, zone) reads the string as wall time in that zone', async () => {
+  assert.equal(await utc(`TIMESTAMP('2026-01-14 19:30:00', ${LA})`), '2026-01-15 03:30:00');
+});
+
+test('TIMESTAMP(date, zone) is midnight in that zone', async () => {
+  assert.equal(await utc(`TIMESTAMP(DATE '2026-01-15', '+05:30')`), '2026-01-14 18:30:00');
+});
+
+test('TIMESTAMP(datetime, zone) reads the datetime as wall time in that zone', async () => {
+  assert.equal(
+    await utc(`TIMESTAMP(DATETIME '2026-01-14 19:30:00', ${LA})`),
+    '2026-01-15 03:30:00',
+  );
+});
+
+test('EXTRACT(... FROM ts AT TIME ZONE zone) reads the part in that zone', async () => {
+  assert.equal(await scalar(`SELECT EXTRACT(HOUR FROM ${TS} AT TIME ZONE ${LA}) AS x`), '19');
+  assert.equal(await scalar(`SELECT EXTRACT(HOUR FROM ${TS} AT TIME ZONE '+05:30') AS x`), '9');
+  assert.equal(
+    await scalar(`SELECT EXTRACT(DATE FROM ${TS} AT TIME ZONE ${LA}) AS x`),
+    '2026-01-14',
+  );
+  assert.match(
+    String(await scalar(`SELECT EXTRACT(DATETIME FROM ${TS} AT TIME ZONE ${LA}) AS x`)),
+    /^2026-01-14T19:30:00/,
+  );
+  assert.equal(await scalar(`SELECT EXTRACT(TIME FROM ${TS} AT TIME ZONE ${LA}) AS x`), '19:30:00');
+});
+
+test('TIMESTAMP_TRUNC(ts, DAY, zone) truncates to midnight in that zone', async () => {
+  assert.equal(await utc(`TIMESTAMP_TRUNC(${TS}, DAY, ${LA})`), '2026-01-14 08:00:00');
+});
+
+test('TIMESTAMP_TRUNC(ts, part) without a zone still truncates in UTC', async () => {
+  assert.equal(await utc(`TIMESTAMP_TRUNC(${TS}, DAY)`), '2026-01-15 00:00:00');
+});
+
+test('PARSE_TIMESTAMP(fmt, string, zone) reads the string as wall time in that zone', async () => {
+  assert.equal(
+    await utc(`PARSE_TIMESTAMP('%Y-%m-%d %H:%M', '2026-01-14 19:30', ${LA})`),
+    '2026-01-15 03:30:00',
+  );
+});
+
+test('CURRENT_DATE, CURRENT_DATETIME and CURRENT_TIME take a zone', async () => {
+  const zone = "'Pacific/Kiritimati'";
+  assert.equal(
+    await scalar(
+      `SELECT CURRENT_DATE(${zone}) = DATE(CURRENT_TIMESTAMP(), ${zone})
+         AND CURRENT_DATETIME(${zone}) = DATETIME(CURRENT_TIMESTAMP(), ${zone})
+         AND CURRENT_TIME(${zone}) = TIME(CURRENT_TIMESTAMP(), ${zone}) AS x`,
+    ),
+    'true',
+  );
+});
+
+test('FORMAT_DATETIME formats a DATETIME', async () => {
+  assert.equal(
+    await scalar(
+      "SELECT FORMAT_DATETIME('%Y-%m-%d %H:%M:%S', DATETIME '2026-01-15 10:20:30') AS x",
+    ),
+    '2026-01-15 10:20:30',
+  );
+});
+
+test('an unknown zone is an invalid query naming the zone', async () => {
+  const { status, body } = await run(`SELECT DATE(${TS}, 'Mars/Base') AS x`);
+  assert.equal(status, 400);
+  assert.match(JSON.stringify(body), /Invalid time zone: Mars\/Base/);
+});

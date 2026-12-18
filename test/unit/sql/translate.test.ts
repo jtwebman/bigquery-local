@@ -298,7 +298,7 @@ test('translate: realistic v0 reference query rewrites cleanly', () => {
       JSON_VALUE(e.payload, '$.licenses."us-east"') AS license,
       TIMESTAMP_SUB(CURRENT_TIMESTAMP(), INTERVAL 7 DAY) AS cutoff
     FROM \`my-project.dataset.events\` e
-    WHERE STARTS_WITH(e.type, 'drops.')
+    WHERE STARTS_WITH(e.type, 'app.')
       AND e.id IN UNNEST(@ids)
       AND e.created_at >= @since
     ORDER BY e.created_at ASC
@@ -308,7 +308,7 @@ test('translate: realistic v0 reference query rewrites cleanly', () => {
   assert.match(got, /"my-project__dataset"\."events"/);
   assert.match(got, /json_extract_string\(e\.payload, '\$\.licenses\."us-east"'\)/);
   assert.match(got, /\(CURRENT_TIMESTAMP - INTERVAL 7 DAY\)/);
-  assert.match(got, /STARTS_WITH\(e\.type, 'drops\.'\)/);
+  assert.match(got, /STARTS_WITH\(e\.type, 'app\.'\)/);
   assert.match(got, /= ANY \(\$1\)/);
   assert.match(got, /e\.created_at >= \$2/);
   assert.deepEqual(paramOrder, ['ids', 'since']);

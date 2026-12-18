@@ -31,16 +31,12 @@ credentials.
 
 ## Capturing against real BigQuery
 
-The capture script reads the BQ project from `BQ_PROJECT_ID`,
-defaulting to `stg-drops-1`. Authenticate via Application Default
-Credentials once (`gcloud auth application-default login`), then:
+The capture script reads the BQ project from `BQ_PROJECT_ID`, which
+is required. Authenticate via Application Default Credentials once
+(`gcloud auth application-default login`), then:
 
 ```sh
-# Default project (stg-drops-1):
-npm run bq-storage-replay:capture
-
-# Or override:
-BQ_PROJECT_ID=my-personal-project npm run bq-storage-replay:capture
+BQ_PROJECT_ID=my-project npm run bq-storage-replay:capture
 ```
 
 The script materializes each fixture as a real BQ table in
@@ -58,7 +54,7 @@ Things that legitimately differ between runs:
 - `expireTime` (wall-clock derived) → dropped
 - Project segment of the resource path → `<PROJECT>` (so the
   emulator's `projects/test/...` and real-BQ's
-  `projects/stg-drops-1/...` compare equal)
+  `projects/my-project/...` compare equal)
 - Avro schema JSON → re-emitted with stable key ordering
 
 What stays — and must match byte-for-byte:

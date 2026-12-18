@@ -9,8 +9,8 @@ datasets:
             - { name: type, type: STRING }
             - { name: score, type: INT64 }
         rows:
-          - { id: a, type: drops.dropInteraction, score: "1" }
-          - { id: b, type: drops.dropInteraction, score: "2" }
+          - { id: a, type: app.click, score: "1" }
+          - { id: b, type: app.click, score: "2" }
           - { id: c, type: other, score: "3" }
       - tableId: users
         schema:

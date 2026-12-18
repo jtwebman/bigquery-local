@@ -14,7 +14,7 @@ Python / Go / Java / C# clients, dbt, and the `bq` CLI — exercised by a
 5-language conformance suite. The image is multi-arch (amd64 and arm64), and
 `PATCH` on datasets and tables actually changes state (some emulators skip that).
 
-> Status: v1.0.0, published to
+> Status: v1.0.1, published to
 > [Docker Hub](https://hub.docker.com/r/jtwebman/bigquery-local) and
 > [npm](https://www.npmjs.com/package/bigquery-local). See `BACKLOG.md` for
 > the roadmap.
@@ -372,6 +372,11 @@ TIMESTAMP, DATETIME and TIME keep microseconds on every read and write path.
 epoch, as a JSON number or a string, with or without an exponent (`1.7e9`).
 The Storage Write API takes an int64 DATETIME or TIME in BigQuery's packed
 civil-time encoding (`CivilTimeEncoder`).
+
+A time zone argument takes a tz database name (`'America/Los_Angeles'`) or a
+UTC offset (`'+05:30'`, `'-8'`), in `FORMAT_TIMESTAMP`, `PARSE_TIMESTAMP`,
+`TIMESTAMP`, `DATE`, `TIME`, `DATETIME`, `TIMESTAMP_TRUNC`, `CURRENT_DATE`,
+`CURRENT_DATETIME`, `CURRENT_TIME` and `EXTRACT(... AT TIME ZONE ...)`.
 
 ❌ The emulator accepts any (or no) credentials on purpose, so it does not
 enforce access control. The IAM and policy metadata endpoints may still land

@@ -2,7 +2,7 @@
 /**
  * Capture script for the gRPC Storage Read replay suite.
  *
- *   BQ_PROJECT_ID=stg-drops-1 npm run bq-storage-replay:capture
+ *   BQ_PROJECT_ID=<your-project> npm run bq-storage-replay:capture
  *
  * Reads every `test/conformance/bq-storage-fixtures/*.fixture.json`,
  * materializes the schema + rows as a real BQ table in
@@ -13,7 +13,7 @@
  * + Avro streaming reads), but it does need `gcloud auth
  * application-default login` first.
  *
- * Default project: `stg-drops-1` (matches `bq-replay-capture.mts`).
+ * BQ_PROJECT_ID is required.
  */
 
 import { readFile, readdir, writeFile } from 'node:fs/promises';
@@ -144,7 +144,11 @@ async function captureFixture(
 }
 
 async function main(): Promise<void> {
-  const projectId = process.env['BQ_PROJECT_ID'] ?? 'stg-drops-1';
+  const projectId = process.env['BQ_PROJECT_ID'];
+  if (!projectId) {
+    console.error('Set BQ_PROJECT_ID to the BigQuery project to capture against.');
+    process.exit(1);
+  }
   console.log(`Capturing gRPC Storage Read fixtures against project ${projectId}`);
 
   const bigquery = new BigQuery({ projectId });

@@ -22,9 +22,7 @@
  *   - `operator`              `+ - * / % = != <> <= >= < > || && :: !` etc.
  *   - `punctuation`           `( ) , ; . [ ] { }`
  *
- * Triple-quoted strings, hex literals, and other BQ-exotic syntax are
- * intentionally out of scope for v0 — the translator only touches the
- * idioms drops-event-ingestion uses, which don't include them.
+ * Hex literals are not recognized.
  */
 
 export type TokenKind =

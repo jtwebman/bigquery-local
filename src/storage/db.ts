@@ -228,6 +228,21 @@ export async function createDb(config: DbConfig = {}): Promise<Db> {
     CREATE OR REPLACE MACRO bq_st_dwithin(g1, g2, m) AS
       bq_st_distance(g1, g2) <= m
   `);
+  // BigQuery time zone arguments. ICU reads a bare UTC offset ('+05:30',
+  // '-8') only behind a GMT prefix.
+  for (const macro of [
+    `bq_tz(z) AS regexp_replace(z, '^([+-])', 'GMT\\1')`,
+    'bq_in_zone(ts, z) AS timezone(bq_tz(z), CAST(ts AS TIMESTAMPTZ))',
+    'bq_from_zone(dt, z) AS timezone(bq_tz(z), CAST(dt AS TIMESTAMP))',
+    `bq_offset_text(s, sep) AS printf('%s%02d%s%02d',
+      CASE WHEN s < 0 THEN '-' ELSE '+' END, abs(s) // 3600, sep, abs(s) % 3600 // 60)`,
+    `bq_utc_offset(ts, z, sep) AS bq_offset_text(
+      CAST(epoch(bq_in_zone(ts, z)) - epoch(CAST(ts AS TIMESTAMPTZ)) AS BIGINT), sep)`,
+    `bq_zone_marks(text, ts, z) AS replace(replace(replace(text,
+      chr(1), bq_utc_offset(ts, z, ':')), chr(2), bq_utc_offset(ts, z, '')), chr(3), z)`,
+  ]) {
+    await connection.run(`CREATE OR REPLACE MACRO ${macro}`);
+  }
   // DuckDB has no SHA-512. The community crypto extension that supplied it is
   // not distributed for DuckDB 2.x, so hash in Node. One overload per input
   // type: BQ SHA512 takes STRING (hashed as UTF-8) or BYTES. Views and SQL

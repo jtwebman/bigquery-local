@@ -4,7 +4,7 @@
  * These keep the comparison logic honest before any real-BQ captures land:
  *   - session/stream UUIDs and `expireTime` are removed
  *   - the table ref's project segment is masked so emulator
- *     `projects/test/...` matches a captured BQ `projects/stg-drops-1/...`
+ *     `projects/test/...` matches a captured BQ `projects/my-project/...`
  *   - Avro schema strings are re-emitted with stable key ordering so
  *     trivial formatting differences don't break the comparison
  *   - batches of `ReadRowsResponse` are flattened into a single byte
@@ -22,12 +22,12 @@ import {
 
 test('canonicalizeCreateReadSession masks the project and strips wall-clock fields', () => {
   const canonical = canonicalizeCreateReadSession({
-    name: 'projects/stg-drops-1/locations/us/sessions/d54a-...',
+    name: 'projects/my-project/locations/us/sessions/d54a-...',
     avroSchema: { schema: '{"type":"record","name":"t","fields":[]}' },
     dataFormat: 1,
-    table: 'projects/stg-drops-1/datasets/ds/tables/t1',
+    table: 'projects/my-project/datasets/ds/tables/t1',
     readOptions: { selectedFields: ['id'], rowRestriction: 'id > 0' },
-    streams: [{ name: 'projects/stg-drops-1/locations/us/sessions/d54a/streams/0' }],
+    streams: [{ name: 'projects/my-project/locations/us/sessions/d54a/streams/0' }],
     estimatedRowCount: 42,
   });
   assert.equal(canonical.dataFormat, 'AVRO');

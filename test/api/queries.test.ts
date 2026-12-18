@@ -80,7 +80,7 @@ before(async () => {
         {
           json: {
             id: 'a',
-            type: 'drops.dropInteraction',
+            type: 'app.click',
             created_at: '2026-05-01T00:00:00Z',
             payload: '{"licenses":{"us-east":"L-1"}}',
           },
@@ -88,7 +88,7 @@ before(async () => {
         {
           json: {
             id: 'b',
-            type: 'drops.dropInteraction',
+            type: 'app.click',
             created_at: '2026-05-10T00:00:00Z',
             payload: '{"licenses":{"us-east":"L-2"}}',
           },
@@ -198,7 +198,7 @@ test('queries: JSON_VALUE rewrite reads quoted JSON paths', async () => {
 
 test('queries: STARTS_WITH filters correctly', async () => {
   const { status, json } = await runQuery({
-    query: `SELECT id FROM \`${DATASET}.${TABLE}\` WHERE STARTS_WITH(type, 'drops.') ORDER BY id`,
+    query: `SELECT id FROM \`${DATASET}.${TABLE}\` WHERE STARTS_WITH(type, 'app.') ORDER BY id`,
   });
   assert.equal(status, 200);
   const body = json as QueryResponse;

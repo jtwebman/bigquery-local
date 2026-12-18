@@ -2,14 +2,14 @@
 /**
  * Manual capture script for the BQ-vs-emulator conformance suite.
  *
- *   BQ_PROJECT_ID=stg-drops-1 npm run conformance:capture
+ *   BQ_PROJECT_ID=<your-project> npm run bq-replay:capture
  *
  * Reads every `fixtures/*.sql` file, runs the SQL against real
  * BigQuery (via the local `gcloud auth application-default login`
  * credentials), canonicalizes the response, and writes a sibling
  * `.json` file. CI never runs this — refresh on demand.
  *
- * Defaults: BQ_PROJECT_ID=stg-drops-1, location=US.
+ * BQ_PROJECT_ID is required. BQ_LOCATION defaults to US.
  *
  * If a sibling `.meta.json` exists with a `sortRowsBy` key, it
  * controls row sort order in the captured fixture.
@@ -44,7 +44,11 @@ async function loadMeta(metaPath: string): Promise<FixtureMeta> {
 }
 
 async function main(): Promise<void> {
-  const projectId = process.env.BQ_PROJECT_ID ?? 'stg-drops-1';
+  const projectId = process.env['BQ_PROJECT_ID'];
+  if (!projectId) {
+    console.error('Set BQ_PROJECT_ID to the BigQuery project to capture against.');
+    process.exit(1);
+  }
   const location = process.env.BQ_LOCATION ?? 'US';
   console.log(`Capturing against BigQuery project ${projectId} (location=${location})`);
 

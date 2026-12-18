@@ -297,14 +297,14 @@ test('tokenize: slicing by start/end recovers each token', () => {
 });
 
 // ---------------------------------------------------------------------------
-// Realistic snippet — close to what the drops queries look like
+// A realistic event query
 // ---------------------------------------------------------------------------
 
 test('tokenize: a realistic v0 BQ query lexes cleanly', () => {
   const sql = `
     SELECT MAX(created_at)
     FROM \`dataset.events\` e
-    WHERE e.type = 'drops.dropInteraction'
+    WHERE e.type = 'app.click'
       AND JSON_VALUE(e.payload, '$.licenses."us-east"') IS NOT NULL
       AND e.created_at >= TIMESTAMP_SUB(CURRENT_TIMESTAMP(), INTERVAL 7 DAY)
       AND e.id IN UNNEST(@ids)
@@ -321,7 +321,7 @@ test('tokenize: a realistic v0 BQ query lexes cleanly', () => {
   // And the strings are preserved verbatim with their quotes.
   const strings = tokens.filter((t) => t.kind === 'string');
   assert.equal(strings.length, 2);
-  assert.equal(strings[0]?.value, "'drops.dropInteraction'");
+  assert.equal(strings[0]?.value, "'app.click'");
   assert.match(strings[1]?.value ?? '', /licenses/);
   // Confirm at least 1 line comment isn't introduced from the "--" inside any
   // string.
