@@ -211,6 +211,13 @@ function civilTimeText(value: unknown, withDate: boolean): string {
   const packed = BigInt(text);
   const field = (shift: number, bits: number): string =>
     String((packed >> BigInt(shift)) & ((1n << BigInt(bits)) - 1n)).padStart(2, '0');
+  if (
+    packed >> (withDate ? 60n : 37n) !== 0n ||
+    Number(field(0, 20)) > 999_999 ||
+    Number(field(32, 5)) > 23
+  ) {
+    throw new Error(`Invalid packed ${withDate ? 'DATETIME' : 'TIME'} value ${text}`);
+  }
   const time = `${field(32, 5)}:${field(26, 6)}:${field(20, 6)}.${field(0, 20).padStart(6, '0')}`;
   if (!withDate) return time;
   return `${field(46, 14).padStart(4, '0')}-${field(42, 4)}-${field(37, 5)} ${time}`;

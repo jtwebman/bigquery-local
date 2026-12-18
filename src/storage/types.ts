@@ -604,7 +604,7 @@ function timestampBindText(value: unknown): string {
   // use an exponent (1e-7), so a number goes through here too.
   const digits = `${m[2]}${m[3] ?? ''}`;
   const point = (m[2] as string).length + Number(m[4] ?? 0) + 6;
-  // Far past BigQuery's range; leave it for the cast to reject.
+  // Far past BigQuery's range, and too long to pad out; it fails as invalid.
   if (point > 30) return text;
   const whole = point <= 0 ? '0' : digits.slice(0, point).padEnd(point, '0');
   const micros = BigInt(whole);

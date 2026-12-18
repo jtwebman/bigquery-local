@@ -169,6 +169,18 @@ test('convertField DATETIME — packed civil-time int64 or a DATETIME literal', 
   );
 });
 
+test('convertField rejects a packed civil-time value outside its fields', () => {
+  // Microsecond field of 1_000_000, hour 24, and a packed DATETIME sent as TIME.
+  for (const [value, type] of [
+    ['1000000', 'TIME'],
+    [String(24n << 32n), 'TIME'],
+    ['142571761787068992', 'TIME'],
+    [String(1n << 60n), 'DATETIME'],
+  ] as const) {
+    assert.throws(() => convertField(value, { name: 'x', type }), /Invalid packed/);
+  }
+});
+
 test('convertField NUMERIC / BIGNUMERIC — proto string stays string', () => {
   assert.equal(convertField('12.5', { name: 'n', type: 'NUMERIC' }), '12.5');
   assert.equal(convertField('-99.999', { name: 'n', type: 'BIGNUMERIC' }), '-99.999');
